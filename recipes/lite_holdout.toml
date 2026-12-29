@@ -7,6 +7,6 @@
 base = "final.toml"
 
 [step.emulate]
-module = "climx_emulator.gpu_full_c2"
+module = "climx_emulator.chain"
 chain = true
 args = "--t_coh2 --tag lite_ssp370 --holdout ssp370 --rows 12 --blocks 0:1:1 --device {device}"

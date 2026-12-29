@@ -12,7 +12,7 @@ ROOT = str(ROOT)
 sys.path.insert(0, f"{ROOT}/ClimX")
 import rnNSE
 from climx_emulator import gpu_idx as GI, gpu_qdm as QD
-from climx_emulator.gpu_full_c2 import load_time, load_block
+from climx_emulator.data import read_rows, time_axis
 
 p = argparse.ArgumentParser()
 p.add_argument("held")
@@ -47,7 +47,7 @@ TV = ("tas", "tasmax", "tasmin")
 scn_all = ["historical", "ssp126", "ssp370", "ssp585"]
 held = None if a.held == "final" else a.held
 don = [s for s in scn_all if s not in ("historical", held)]
-tm = {s: load_time(s) for s in don + ([held] if held else [])}
+tm = {s: time_axis(s) for s in don + ([held] if held else [])}
 G = pd.read_csv(f"{ROOT}/data/derived/G_forced.csv")
 G = {s: G[G.scenario == s].set_index("year")["G"] for s in G.scenario.unique()}
 mask, _ = rnNSE._decode_mask()
@@ -67,7 +67,7 @@ else:
 offs = np.cumsum([0] + [len(YRS[s]) for s in don])
 nyd = int(offs[-1])
 if a.hist_ctx > 0:  # v216 : jours historiques ≥ hist_ctx ajoutés au contexte (même mois), G de leur année
-    th = load_time("historical")
+    th = time_axis("historical")
     hsel = th["year"] >= a.hist_ctx
     mo_h = torch.as_tensor(th["month"][hsel], device=dev)
     gh64 = torch.as_tensor(G["historical"].reindex(th["year"][hsel]).values, device=dev, dtype=torch.float64)
@@ -112,8 +112,12 @@ for blk in [int(b) for b in a.blocks.split(",")]:
             out[f"Qd_{v}"] = np.full((nyd, 12, len(LVt), C), np.nan, np.float32)
             out[f"Qg_{v}"] = np.full((a.grid, 12, len(LVt), C), np.nan, np.float32)
             continue
-        Xv = torch.cat([torch.as_tensor(load_block(tm[s]["parts"], v, r0, r1)[:, land], device=dev) for s in don]).double()
-        Xh = torch.as_tensor(load_block(th["parts"], v, r0, r1)[hsel][:, land], device=dev).double() if a.hist_ctx > 0 else None
+        Xv = torch.cat([torch.as_tensor(read_rows(s, v, slice(r0, r1))[:, land], device=dev) for s in don]).double()
+        Xh = (
+            torch.as_tensor(read_rows("historical", v, slice(r0, r1))[hsel][:, land], device=dev).double()
+            if a.hist_ctx > 0
+            else None
+        )
         Qd = torch.full((nyd, 12, len(LVt), C), float("nan"), device=dev)
         Qg = torch.full((a.grid, 12, len(LVt), C), float("nan"), device=dev)
         Qd_l = torch.zeros((nyd, 12, len(LVt), Cl), device=dev, dtype=torch.float64)

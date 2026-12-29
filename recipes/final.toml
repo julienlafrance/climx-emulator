@@ -12,16 +12,11 @@
 [common]
 # Options shared by both passes.
 options = """
- --pr_refine 120 --tgt_fit ssp
- --tgt_local 0.65 --sat_freq 0.9
- --spell_iters2 400 --ic_mem 0.5 --tgt_stack FD,ID,GSL,TXx,TNn,CSDI
- --dither 64 --pr_exact 2 --pr_exact_tol 0.03
-  --tgt_shift 0.25 --tgt_shift_idx SU,TR,GSL,TXx,TNn,WSDI,CSDI
+  --tgt_local 0.65 --tgt_stack FD,ID,GSL,TXx,TNn,CSDI --ic_mem 0.5 --ns_skew 2 --ns_shrink_lam 0.5
   --tgt_shift_w SU:1,TR:1,WSDI:1,TXx:0.5,TNn:0.75,GSL:0.5,CSDI:0.5 --tgt_shift_w_reg GSL:0.667,TXx:0.667
-  --shift_qdm_idx SU,TR,GSL,TXx,TNn,WSDI,CSDI --shift_qh_hi 1.5 --shift_qh_ramp 0.45,0.75
-  --shift_qh2 1.0 --shift_pr 0.5
-  --shift_hist 1980 --shift_hist_idx TXx,GSL --shift_hist_tab_idx TNn
-  --ns_skew 2 --ns_shrink_lam 0.5
+  --shift_qdm_idx SU,TR,GSL,TXx,TNn,WSDI,CSDI --shift_qh_hi 1.5 --shift_qh_ramp 0.45,0.75 --shift_qh2 1.0
+  --shift_pr 0.5 --shift_hist 1980 --shift_hist_idx TXx,GSL --shift_hist_tab_idx TNn
+  --dither 64 --pr_refine 120 --sat_freq 0.9 --spell_iters2 400 --pr_exact 2 --pr_exact_tol 0.03
 """
 # Options that need files which exist only at full resolution.
 full_resolution_options = """
@@ -45,7 +40,7 @@ args = """final {block_list} --ckpt results/v183_final/best.pt --out results/v18
   --device {device} --G_shift=-0.0573 --G_corr results/G_corr_o6c12.csv"""
 
 [step.pass1]
-module = "climx_emulator.gpu_full_c2"
+module = "climx_emulator.chain"
 chain = true
 args = "--tag final_pass1 --tgt_delta_file results/v245_delta_final.npz --device {device} --blocks {blocks}"
 
@@ -55,7 +50,7 @@ env = { COMP_IDX = "WSDI,Rx5day,R95p,SDII" }
 args = "final final_pass1 results/v245_delta_final.npz results/v310_delta_final_J14.npz"
 
 [step.pass2]
-module = "climx_emulator.gpu_full_c2"
+module = "climx_emulator.chain"
 chain = true
 args = "--t_coh2 --tag final_pass2 --tgt_delta_file results/v310_delta_final_J14.npz --device {device} --blocks {blocks}"
 
@@ -75,11 +70,11 @@ args = ""
 
 [step.training_indices]
 # Indices of every training year on the full grid. Read by the five steps below.
-module = "climx_emulator.gpu_full_c2"
+module = "climx_emulator.chain"
 args = "--tag cv_ssp370_idx --holdout ssp370 --indices_only --device {device} --blocks {blocks}"
 
 [step.training_indices_ssp126]
-module = "climx_emulator.gpu_full_c2"
+module = "climx_emulator.chain"
 args = "--tag cv_ssp126_idx --holdout ssp126 --indices_only --device {device} --blocks {blocks}"
 
 [step.rain_analogues]
