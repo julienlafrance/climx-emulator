@@ -84,8 +84,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--shift_hist_tab_idx", default="", help="v214 : indices mélangés à TabICL pour lesquels la MOITIÉ LL de la cible décalée passe aux donneurs historiques : cible = mélange + shift_tab_w·(LL avec historique − LL SSP) ; exige --shift_hist et --shift_hist_idx")
     p.add_argument("--shift_qh_hi", type=float, default=0.0, help="v220 : fenêtre LL adaptative du transport : h = shift_qh au bord bas de G, shift_qh_hi à l'intérieur (0 = fenêtre fixe)")
     p.add_argument("--shift_qh_ramp", default="0.45,0.75", help="v220 : rampe de la fenêtre adaptative, en K au-dessus du G minimal des donneurs SSP")
-    p.add_argument("--shift_hd", type=float, default=0.0, help="poids des donneurs ∝ exp(−(G_y−G*)²/2hd²) (0 = égaux)")
-    p.add_argument("--shift_qdm_fit", default="lin", choices=["lin", "ll", "quad"], help="lissage en G des quantiles mensuels de --shift_qdm_idx (v142 : ll = barycentre W2 local, h = --shift_qh)")
     p.add_argument("--shift_qh", type=float, default=0.65, help="bande passante LL (K) des quantiles lissés (--shift_qdm_fit ll, --shift_pr_kant)")
     p.add_argument("--shift_pr_kant", action="store_true", help="avec --shift_pr W : indices pluie de la cible décalée par couplage de Kantorovich (v143) au lieu du rapport des moyennes")
     p.add_argument("--shift_tab_dir", default="", help="avec --shift_qdm_fit ll : dossier de quantiles TabICL par bloc (v150, blk_NN.npz) mélangés au transport par quantiles")
@@ -96,7 +94,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--shift_qh2", type=float, default=0.0, help="v168 : seconde bande passante des quantiles (cible décalée par régime, avec --shift_qmix_file)")
     p.add_argument("--tgt_shift_w_reg", default="", help="v169 : poids de la cible décalée dans les cases à --shift_qmix_file > 0, ex. GSL:0.667,TXx:0.667")
     p.add_argument("--shift_qmix_file", default="", help="v168 : npz w (55296,) poids par case de la cible à --shift_qh2 (0 = inchangé)")
-    p.add_argument("--shift_noscale", action="store_true")
     p.add_argument("--shift_pr", type=float, default=0.0, help="poids de la cible décalée pour la pluie (ratio mensuel)")
     p.add_argument("--sat_freq", type=float, default=0.0,
                    help="réparations : saturé (365, 364 en 2100) si la fréquence de saturation des années SSP d'entraînement ≥ ce seuil, ou cible ≥ 364,5 (0 = cible seule)")
@@ -337,15 +334,15 @@ def main() -> None:
                 zp = np.load(ROOT / args.shift_tab_pr_dir / f"blk_{blk:02d}.npz")
                 assert np.allclose(zp["g_d"], g_d.cpu().numpy(), atol=1e-5) and np.allclose(zp["g_grid"], g_grid.cpu().numpy(), atol=1e-5), "v183 : donneurs ou grille G différents"
                 qtab_pr = (tt(zp["Qd_pr"], torch.float32), tt(zp["Qg_pr"], torch.float32)); del zp
-            shiftT = GS.ShiftTarget(Xd, yi_d, mo_d, doy_d, g_d, idx, g_grid, scale=not args.shift_noscale, pr_scale=args.shift_pr > 0, log=(blk == s0),
-                                    qdm_idx=set(filter(None, args.shift_qdm_idx.split(","))) or None, hd=args.shift_hd,
-                                    qfit=args.shift_qdm_fit, qh=args.shift_qh, qh_hi=args.shift_qh_hi, qh_g=QHG, pr_kant=args.shift_pr_kant, qtab_pr=qtab_pr, qtab_pr_w=args.shift_tab_pr_w, qtab=qtab, qtab_w=args.shift_tab_w, qtab_idx=set(filter(None, args.shift_tab_idx.split(","))) or None, qh2=args.shift_qh2, qmix=qmix)
+            shiftT = GS.ShiftTarget(Xd, yi_d, mo_d, doy_d, g_d, idx, g_grid, pr_scale=args.shift_pr > 0, log=(blk == s0),
+                                    qdm_idx=set(filter(None, args.shift_qdm_idx.split(","))) or None,
+                                    qh=args.shift_qh, qh_hi=args.shift_qh_hi, qh_g=QHG, pr_kant=args.shift_pr_kant, qtab_pr=qtab_pr, qtab_pr_w=args.shift_tab_pr_w, qtab=qtab, qtab_w=args.shift_tab_w, qtab_idx=set(filter(None, args.shift_tab_idx.split(","))) or None, qh2=args.shift_qh2, qmix=qmix)
             shiftL = None
             if HIST2 is not None and args.shift_hist_tab_idx:  # v214 : cible décalée LL seule (donneurs SSP, sans TabICL ni pluie) pour isoler la moitié LL
                 torch.cuda.empty_cache()
-                shiftL = GS.ShiftTarget(Xd, yi_d, mo_d, doy_d, g_d, idx, g_grid, scale=not args.shift_noscale, pr_scale=False, log=False,
-                                        qdm_idx=set(filter(None, args.shift_qdm_idx.split(","))) or None, hd=args.shift_hd,
-                                        qfit=args.shift_qdm_fit, qh=args.shift_qh, qh_hi=args.shift_qh_hi, qh_g=QHG, pr_kant=False, qh2=args.shift_qh2, qmix=qmix)
+                shiftL = GS.ShiftTarget(Xd, yi_d, mo_d, doy_d, g_d, idx, g_grid, pr_scale=False, log=False,
+                                        qdm_idx=set(filter(None, args.shift_qdm_idx.split(","))) or None,
+                                        qh=args.shift_qh, qh_hi=args.shift_qh_hi, qh_g=QHG, pr_kant=False, qh2=args.shift_qh2, qmix=qmix)
             if HIST2 is not None:  # v210 : cible décalée avec donneurs historiques pour quelques indices (pas de quantiles TabICL : donneurs différents)
                 hm_, yi_h, mo_h, doy_h, g_h = HIST2; tgtG_ = Gs[args.holdout] if args.holdout else G245
                 torch.cuda.empty_cache(); Xd_h = {}
@@ -353,9 +350,9 @@ def main() -> None:
                 gg_h = torch.linspace(float(torch.cat([g_h, tgtG_]).min()), float(torch.cat([g_h, tgtG_]).max()), args.shift_grid, device=dev)
                 # 15/11 : pas de pluie dans cette 2e cible (pr_scale / pr_kant coupés : inutiles pour les indices T, et manque de mémoire en final à 293 donneurs)
                 assert not any(n_ in GI.INDEX_ORDER[9:] for n_ in args.shift_hist_idx.split(",")), "--shift_hist_idx : indices de température seulement"
-                shiftH = GS.ShiftTarget(Xd_h, yi_h, mo_h, doy_h, g_h, idx, gg_h, scale=not args.shift_noscale, pr_scale=False, log=(blk == s0),
-                                        qdm_idx=set(filter(None, args.shift_qdm_idx.split(","))) or None, hd=args.shift_hd,
-                                        qfit=args.shift_qdm_fit, qh=args.shift_qh, qh_hi=args.shift_qh_hi, qh_g=QHG, pr_kant=False, qh2=args.shift_qh2, qmix=qmix)
+                shiftH = GS.ShiftTarget(Xd_h, yi_h, mo_h, doy_h, g_h, idx, gg_h, pr_scale=False, log=(blk == s0),
+                                        qdm_idx=set(filter(None, args.shift_qdm_idx.split(","))) or None,
+                                        qh=args.shift_qh, qh_hi=args.shift_qh_hi, qh_g=QHG, pr_kant=False, qh2=args.shift_qh2, qmix=qmix)
                 del Xd_h, HIST2
                 KH_ = [GI.INDEX_ORDER.index(n_) for n_ in filter(None, args.shift_hist_idx.split(","))]; shiftS = shiftT
                 KHT_ = [GI.INDEX_ORDER.index(n_) for n_ in filter(None, args.shift_hist_tab_idx.split(","))]; wHT_ = float(args.shift_tab_w)

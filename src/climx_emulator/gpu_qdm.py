@@ -41,23 +41,6 @@ def monthly_quantiles(x: torch.Tensor, year_idx: torch.Tensor, month: torch.Tens
     return out
 
 
-def fit_linear_G(G: torch.Tensor, Q: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """Q (n, 12, L, C) ~ a + b·G → a, b (12, L, C)."""
-    Gm = G.mean(); Gc = (G - Gm).to(torch.float64)
-    var = (Gc**2).sum()
-    Qd = Q.to(torch.float64)
-    Qm = Qd.mean(0)
-    b = torch.einsum("n,nmlc->mlc", Gc, Qd - Qm) / var
-    a = Qm - b * Gm
-    return a.float(), b.float()
-
-
-def quantiles_at(a: torch.Tensor, b: torch.Tensor, G: torch.Tensor) -> torch.Tensor:
-    """→ (len(G), 12, L, C), rendus monotones en niveau."""
-    q = a[None] + b[None] * G[:, None, None, None].float()
-    return torch.cummax(q, dim=2).values
-
-
 def map_sequence(x: torch.Tensor, month: torch.Tensor, doy_pos_year: torch.Tensor, Q_src: torch.Tensor, Q_tgt: torch.Tensor,
                  mult: bool) -> torch.Tensor:
     """x (T, C) jours du gabarit déjà alignés sur l'axe cible ; Q_src (T, L, C) quantiles ajustés de l'année donneuse

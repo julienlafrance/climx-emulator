@@ -25,15 +25,6 @@ def _eval_poly(fit, g: torch.Tensor) -> torch.Tensor:
     return (B @ coef).reshape(len(g), *sh).to(torch.float32)
 
 
-def _wmean(I: torch.Tensor, g_d: torch.Tensor, gstar: torch.Tensor, hd: float) -> torch.Tensor:
-    """Moyenne sur les années donneuses (axe 0) ; hd > 0 : poids ∝ exp(−(G_y−G*)²/2hd²) (donneurs proches en G favorisés :
-    corrige le biais de forme de queue froide à faible réchauffement, v41w)."""
-    if hd <= 0:
-        return I.mean(0)
-    w = torch.exp(-0.5 * ((g_d.to(I.device).float() - float(gstar)) / hd) ** 2); w = w / w.sum()
-    return (w[:, None, None] * I).sum(0)
-
-
 def _llm(g: torch.Tensor, gq: torch.Tensor, h) -> torch.Tensor:
     """Matrice de régression locale-linéaire (len(gq), len(g)), noyau gaussien h, float64. v220 : h peut être une fonction de gq
     (fenêtre adaptative : étroite au bord bas de G, plus large à l'intérieur)."""
@@ -117,8 +108,8 @@ def _kant_pr_F(Xd, yi_d, mo_d, doy_d, g_d, g_grid, idx_fn, nyd, h, qtab_pr=None,
 
 class ShiftTarget:
     def __init__(self, Xd: dict, yi_d: torch.Tensor, mo_d: torch.Tensor, doy_d: torch.Tensor, g_d: torch.Tensor,
-                 idx_fn, g_grid: torch.Tensor, scale: bool = True, pr_scale: bool = False, log: bool = False,
-                 qdm_idx: set | None = None, hd: float = 0.0, qfit: str = "lin", qh: float = 0.65,
+                 idx_fn, g_grid: torch.Tensor, pr_scale: bool = False, log: bool = False,
+                 qdm_idx: set | None = None, qh: float = 0.65,
                  qh_hi: float = 0.0, qh_g: tuple = (0.0, 1.0), pr_kant: bool = False, qtab_pr=None, qtab_pr_w: float = 0.5, qtab: dict | None = None, qtab_w: float = 0.5, qtab_idx: set | None = None, qh2: float = 0.0, qmix: torch.Tensor | None = None):
         """Xd : {var: (Td, C)} séries journalières des donneurs concaténées ; yi_d (Td,) indice d'année donneuse 0..nyd−1 ;
         g_d (nyd,) G de chaque année donneuse ; idx_fn(xs, years, doy) → (n_years, 15, C) ; g_grid (ngrid,).
@@ -135,9 +126,8 @@ class ShiftTarget:
         anom, fitS, Shat = {}, {}, {}
         for v in ("tas", "tasmax", "tasmin"):
             anom[v] = Xd[v] - GI.daily_base(Mhat[v], yi_d, mo_d, doy_d, interp=True)
-            if scale:
-                s2 = GI.monthly_means(anom[v] ** 2, yi_d, mo_d, nyd).clamp(min=1e-6)
-                fitS[v], Shat[v] = _fit_poly(g_d, 0.5 * torch.log(s2), 1)
+            s2 = GI.monthly_means(anom[v] ** 2, yi_d, mo_d, nyd).clamp(min=1e-6)
+            fitS[v], Shat[v] = _fit_poly(g_d, 0.5 * torch.log(s2), 1)
         C = Xd["tas"].shape[1]
         F = torch.zeros((len(g_grid), 15, C), device=Xd["tas"].device)
         z = torch.zeros_like(yi_d)
@@ -147,28 +137,23 @@ class ShiftTarget:
             for v in ("tas", "tasmax", "tasmin"):
                 bstar = GI.daily_base(_eval_poly(fitM[v], gs_), z, mo_d, doy_d, interp=True)
                 an = anom[v]
-                if scale:
-                    an = an * torch.exp(_eval_poly(fitS[v], gs_)[0][mo_d] - Shat[v][yi_d, mo_d])
+                an = an * torch.exp(_eval_poly(fitS[v], gs_)[0][mo_d] - Shat[v][yi_d, mo_d])
                 xs[v] = bstar + an
             if pr_scale:
                 xs["pr"] = Xd["pr"] * torch.exp(_eval_poly(fitM["pr"], gs_)[0][mo_d] - Mhat["pr"][yi_d, mo_d])
             else:
                 xs["pr"] = Xd["pr"]
-            F[gi] = _wmean(idx_fn(xs, yi_d, doy_d), g_d, g_grid[gi], hd)
+            F[gi] = idx_fn(xs, yi_d, doy_d).mean(0)
             del xs
         if qdm_idx:
             from climx_emulator import gpu_qdm as QD
             kq = [GI.INDEX_ORDER.index(n) for n in qdm_idx if n in GI.INDEX_ORDER]
             TV = ("tas", "tasmax", "tasmin")
-            QA, QDON, QGRID = {}, {}, {}
+            QDON, QGRID = {}, {}
             for v in TV:
                 Qd = QD.monthly_quantiles(Xd[v], yi_d, mo_d, doy_d, nyd)  # (nyd, 12, L, C)
-                if qfit == "lin":
-                    QA[v] = QD.fit_linear_G(g_d, Qd)
-                else:  # v142 (05/11) : quantiles lissés en G par LL (h = qh) ou quadratique, cummax en niveau (barycentre W2 local)
-                    fq = (lambda gq: torch.einsum("qn,nmlc->qmlc", _llm(g_d, gq, hq).float(), Qd)) if qfit == "ll" else (lambda gq: _eval_poly(_fit_poly(g_d, Qd, 2)[0], gq))
-                    qd_, qg_ = fq(g_d), fq(g_grid)
-                    QDON[v] = torch.cummax(qd_, dim=2).values; QGRID[v] = torch.cummax(qg_, dim=2).values; del qd_, qg_
+                fq = lambda gq: torch.einsum("qn,nmlc->qmlc", _llm(g_d, gq, hq).float(), Qd)
+                QDON[v] = torch.cummax(fq(g_d), dim=2).values; QGRID[v] = torch.cummax(fq(g_grid), dim=2).values
                 del Qd
             sl_y = [(yi_d == y).nonzero(as_tuple=True)[0] for y in range(nyd)]
 
@@ -176,19 +161,19 @@ class ShiftTarget:
                 Fq = torch.zeros_like(F)
                 for gi in range(len(g_grid)):
                     gs_ = g_grid[gi].reshape(1)
-                    Qt = {v: (QD.quantiles_at(QA[v][0], QA[v][1], gs_)[0] if qfit == "lin" else QGRIDx[v][gi]) for v in TV}  # (12, L, C)
+                    Qt = {v: QGRIDx[v][gi] for v in TV}  # (12, L, C)
                     xq = {v: Xd[v].clone() for v in TV}
                     for y in range(nyd):
                         sl = sl_y[y]; mo_y = mo_d[sl]
                         for v in TV:
-                            Qs = (QD.quantiles_at(QA[v][0], QA[v][1], g_d[y:y + 1])[0] if qfit == "lin" else QDONx[v][y])[mo_y]  # (365, L, C) quantiles de l'année donneuse
+                            Qs = QDONx[v][y][mo_y]  # (365, L, C) quantiles de l'année donneuse
                             xq[v][sl] = QD.map_sequence(Xd[v][sl], mo_y, None, Qs, Qt[v][mo_y], mult=False)
                     xq["pr"] = Xd["pr"] * torch.exp(_eval_poly(fitM["pr"], gs_)[0][mo_d] - Mhat["pr"][yi_d, mo_d]) if pr_scale else Xd["pr"]
-                    Fq[gi] = _wmean(idx_fn(xq, yi_d, doy_d), g_d, g_grid[gi], hd)
+                    Fq[gi] = idx_fn(xq, yi_d, doy_d).mean(0)
                     del xq
                 return Fq
             Fq = _Fq(QDON, QGRID)
-            if qh2 > 0 and qfit == "ll" and qmix is not None and bool((qmix > 0).any()):  # v168 (06/11) : cible décalée PAR RÉGIME — Fq ← Fq + w·(Fq(qh2) − Fq), w par case
+            if qh2 > 0 and qmix is not None and bool((qmix > 0).any()):  # v168 (06/11) : cible décalée PAR RÉGIME — Fq ← Fq + w·(Fq(qh2) − Fq), w par case
                 QD2 = {}; QG2 = {}
                 for v in TV:
                     Qd = QD.monthly_quantiles(Xd[v], yi_d, mo_d, doy_d, nyd)
@@ -196,7 +181,7 @@ class ShiftTarget:
                 Fq = Fq + qmix.to(Fq.dtype)[None, None, :] * (_Fq(QD2, QG2) - Fq); del QD2, QG2
                 if log:
                     print(f"    cible décalée : mélange par régime avec quantiles h = {qh2} (poids moyen {float(qmix.mean()):.2f})", flush=True)
-            if qtab is not None and qfit != "lin":  # v150 (06/11) : mélange avec le transport par quantiles TabICL fine-tuné (v144, ajustement croisé)
+            if qtab is not None:  # v150 (06/11) : mélange avec le transport par quantiles TabICL fine-tuné (v144, ajustement croisé)
                 QDt = {v: torch.where(torch.isnan(qtab[v][0]), QDON[v], torch.cummax(torch.nan_to_num(qtab[v][0]), dim=2).values) for v in TV}
                 QGt = {v: torch.where(torch.isnan(qtab[v][1]), QGRID[v], torch.cummax(torch.nan_to_num(qtab[v][1]), dim=2).values) for v in TV}
                 if qtab_idx:  # v179 (08/11) : mélange TabICL restreint à ces indices (les autres gardent le transport LL)
@@ -206,10 +191,10 @@ class ShiftTarget:
                 else:
                     Fq = (1 - qtab_w) * Fq + qtab_w * _Fq(QDt, QGt); del QDt, QGt
                 if log:
-                    print(f"    cible décalée : mélange {1 - qtab_w:.2f} quantiles {qfit} + {qtab_w:.2f} quantiles TabICL" + (f" pour {sorted(qtab_idx)}" if qtab_idx else ""), flush=True)
+                    print(f"    cible décalée : mélange {1 - qtab_w:.2f} quantiles ll + {qtab_w:.2f} quantiles TabICL" + (f" pour {sorted(qtab_idx)}" if qtab_idx else ""), flush=True)
             F[:, kq] = Fq[:, kq]
             if log:
-                print(f"    cible décalée : quantiles ({qfit}) pour {sorted(qdm_idx)}", flush=True)
+                print(f"    cible décalée : quantiles (ll) pour {sorted(qdm_idx)}", flush=True)
         if pr_kant:
             F[:, _KP] = _kant_pr_F(Xd, yi_d, mo_d, doy_d, g_d, g_grid, idx_fn, nyd, hq, qtab_pr=qtab_pr, qtab_pr_w=qtab_pr_w)
             if log and qtab_pr is not None:

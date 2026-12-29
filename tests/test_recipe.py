@@ -25,6 +25,8 @@ ORIGINAL = """--base_interp --pr_repair --pr_refine 120 --t_opt --t_trust --tgt_
 --shift_tab_pr_dir results/v183_tab_final --shift_tab_pr_w 0.5
 --shift_hist 1980 --shift_hist_idx TXx,GSL --shift_hist_tab_idx TNn --shift_qh_hi 1.5 --shift_qh_ramp 0.45,0.75
 --tgt_shift_w SU:1,TR:1,WSDI:1,TXx:0.5,TNn:0.75,GSL:0.5,CSDI:0.5 --device cuda:0 --blocks 7:8:1"""
+# Switches of the original scripts for steps that the chain now always runs.
+NOW_ALWAYS_ON = "--shift_qdm_fit ll".split()
 PASSES = {
     "pass1": (gpu_full_c2, "--t_coh --spell_iters2 400 --tgt_delta_file results/v245_delta_final.npz"),
     "pass2": (
@@ -45,7 +47,7 @@ def test_same_options_as_the_submission(step, monkeypatch):
     recipe = run_recipe.load(RECIPES / "final.toml")
     assert recipe["step"][step]["module"] == module.__name__
     ours = parsed(module, run_recipe.arguments(recipe, step, "7:8:1", "cuda:0"), monkeypatch)
-    assert ours == parsed(module, shlex.split(f"{own} {ORIGINAL}"), monkeypatch)
+    assert ours == parsed(module, [x for x in shlex.split(f"{own} {ORIGINAL}") if x not in NOW_ALWAYS_ON], monkeypatch)
 
 
 def test_lite_recipe_only_drops_full_resolution_options(monkeypatch):

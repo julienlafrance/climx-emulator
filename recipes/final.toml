@@ -18,7 +18,7 @@ options = """
   --t_coh --dither 64 --pr_dither --pr_exact 2 --pr_exact_tol 0.03
   --tgt_shift 0.25 --tgt_shift_idx SU,TR,GSL,TXx,TNn,WSDI,CSDI
   --tgt_shift_w SU:1,TR:1,WSDI:1,TXx:0.5,TNn:0.75,GSL:0.5,CSDI:0.5 --tgt_shift_w_reg GSL:0.667,TXx:0.667
-  --shift_qdm_idx SU,TR,GSL,TXx,TNn,WSDI,CSDI --shift_qdm_fit ll --shift_qh_hi 1.5 --shift_qh_ramp 0.45,0.75
+  --shift_qdm_idx SU,TR,GSL,TXx,TNn,WSDI,CSDI --shift_qh_hi 1.5 --shift_qh_ramp 0.45,0.75
   --shift_qh2 1.0 --shift_pr 0.5 --shift_pr_kant
   --shift_hist 1980 --shift_hist_idx TXx,GSL --shift_hist_tab_idx TNn
   --ns_skew 2 --ns_shrink_lam 0.5
