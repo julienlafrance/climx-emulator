@@ -1,12 +1,14 @@
 """Compare the torch implementation of the 15 indices (gpu_idx) with the organisers' xclim code.
 
-Two values agree when they differ by at most TOLERANCE, relative to max(1, |official value|). TOLERANCE is the rounding bound of a
-sum of 365 float32 terms (365 x 2^-24): the torch code works in float32, xclim partly in float64, and no index accumulates more.
+Two values agree when they differ by at most TOLERANCE, relative to max(1, |official value|). TOLERANCE is the
+rounding bound of a sum of 365 float32 terms (365 x 2^-24): the torch code works in float32, xclim partly in float64,
+and no index accumulates more terms than that.
 
-One kind of larger gap is expected: a day that sits exactly on a threshold. The official percentile thresholds are float64 and ours
-are the same numbers rounded to float32, so such a day can be counted on one side only; for GSL the official test is `>= 5 degC` and
-ours is `> 5 degC`. A larger gap is therefore accepted only in a (year, cell) that contains such a day, and only if these cases stay
-below MAX_TIE_SHARE of the values of an index. Anything else is a failure.
+One kind of larger gap is expected: a day that sits exactly on a threshold. The official percentile thresholds are
+float64 and ours are the same numbers rounded to float32, so such a day can be counted on one side only; for GSL the
+official test is `>= 5 degC` and ours is `> 5 degC`. A larger gap is therefore accepted only in a (year, cell) that
+contains such a day, and only if these cases stay below MAX_TIE_SHARE of the values of an index. Anything else is a
+failure.
 """
 
 from __future__ import annotations

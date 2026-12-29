@@ -1,7 +1,7 @@
 """Get the public `lite` data set (12 x 18 grid, daily fields) and lay it out as a CLIMX_ROOT working directory.
 
-Nothing is redistributed here: files come from the organisers' Hugging Face data set, at a fixed revision, and every file is checked
-against its SHA-256. Usage: python -m climx_emulator.lite ROOT [--source DIR] [NAME ...]
+Nothing is redistributed here: files come from the organisers' Hugging Face data set, at a fixed revision, and every
+file is checked against its SHA-256. Usage: python -m climx_emulator.lite ROOT [--source DIR] [NAME ...]
 """
 
 from __future__ import annotations

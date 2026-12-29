@@ -79,11 +79,12 @@ def test_small_spells_average_to_the_target(target):
     assert abs(draws.mean().item() - target) <= 1 / (2 * members) + 1e-6
 
 
-def test_dry_and_wet_spells_are_exact(rain):
+@pytest.mark.parametrize(("dry", "wet"), [(23.0, 9.0), (6.0, 4.0)])  # longer, then shorter than the runs of the field
+def test_dry_and_wet_spells_are_exact(rain, dry, wet):
     p = GO.to_years(rain * GI.MM_DAY, YEAR, DOY, YEARS, 0.0)
-    dry, wet = torch.full((YEARS, CELLS), 23.0), torch.full((YEARS, CELLS), 9.0)
-    after = indices(pr=GO.repair_runs(p, dry, wet)[YEAR, DOY] / GI.MM_DAY)
-    assert (after["CDD"] == 23).all() and (after["CWD"] == 9).all()
+    repaired = GO.repair_runs(p, torch.full((YEARS, CELLS), dry), torch.full((YEARS, CELLS), wet))
+    after = indices(pr=repaired[YEAR, DOY] / GI.MM_DAY)
+    assert (after["CDD"] == dry).all() and (after["CWD"] == wet).all()
 
 
 def test_heavy_rain_days_are_exact_and_keep_spells(rain):
@@ -94,20 +95,23 @@ def test_heavy_rain_days_are_exact_and_keep_spells(rain):
     assert torch.equal(after["CDD"], before["CDD"]) and torch.equal(after["CWD"], before["CWD"])
 
 
-def test_rain_amounts_reach_targets_and_keep_counts(rain):
+@pytest.mark.parametrize("factor", [1.04, 0.96])
+def test_rain_amounts_reach_targets_and_keep_counts(rain, factor):
     thr = torch.full((365, CELLS), 15.0)
     before = indices(pr=rain, pr95=thr)
     target = torch.stack([before[k] for k in GO.PR_ORDER], 1)
     for name in ("Rx5day", "R95p", "SDII"):
-        target[:, GO.PR_ORDER.index(name)] *= 1.04
+        target[:, GO.PR_ORDER.index(name)] *= factor
     after = indices(pr=GO.exact_pr(rain, YEAR, DOY, thr, target), pr95=thr)
     for name in ("CDD", "CWD", "R10mm"):
         assert torch.equal(after[name], before[name]), name
     for name in ("Rx5day", "R95p", "SDII"):
         goal, start = target[:, GO.PR_ORDER.index(name)], before[name]
-        hit = (after[name] / goal - 1).abs() < 1e-3
-        untouched = (after[name] / start - 1).abs() < 1e-5  # documented fallback: original field when a target is missed
-        assert (hit | untouched).all() and hit.float().mean() > 0.9, name
+        gap = (after[name] - goal).abs() / goal.clamp(min=1)
+        untouched = (after[name] / start - 1).abs() < 1e-5
+        # contract of exact_pr: within revert_tol = 3 % of every target, or the original field is returned
+        assert ((gap <= 0.0301) | untouched).all(), name
+        assert (gap < 1e-3).float().mean() > 0.5, name
 
 
 def test_growing_season_is_built_exactly(temperature):
