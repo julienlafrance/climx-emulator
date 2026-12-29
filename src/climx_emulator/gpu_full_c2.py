@@ -241,7 +241,8 @@ def main() -> None:
     yi245 = torch.as_tensor(np.searchsorted(years_245, tax["year"]), device=dev)
     mo245 = torch.as_tensor(tax["month"], device=dev); doy245 = torch.as_tensor(tax["doy"], device=dev)
     s0, s1, st = (int(x) for x in args.blocks.split(":"))
-    nblk = 192 // args.rows
+    NLAT, NLON = len(tm[scn_all[0]]["lat"]), len(tm[scn_all[0]]["lon"])  # 192 x 288 at full resolution
+    nblk = NLAT // args.rows
     tt = lambda a, dt=None: torch.as_tensor(a, device=dev, dtype=dt)  # noqa: E731
 
     TGF = None; TGF_IDX = []
@@ -254,9 +255,9 @@ def main() -> None:
     if args.tgt_delta_file:
         zD = np.load(ROOT / args.tgt_delta_file if not args.tgt_delta_file.startswith("/") else args.tgt_delta_file)
         assert str(zD["holdout"]) == (args.holdout or "final"), f"--tgt_delta_file pour holdout={zD['holdout']} mais --holdout={args.holdout}"
-        TGD = zD["D"]; assert TGD.shape == (86, 6, 192 * 288), f"--tgt_delta_file : forme {TGD.shape}"
+        TGD = zD["D"]; assert TGD.shape == (86, 6, NLAT * NLON), f"--tgt_delta_file : forme {TGD.shape}"
         TGDT = zD["DT"] if "DT" in zD.files else None  # v218 : écart des cibles TEMPÉRATURE (86, 8, 55296), ordre T_ORDER (GSL à part, non concerné)
-        if TGDT is not None: assert TGDT.shape == (86, 8, 192 * 288), f"--tgt_delta_file DT : forme {TGDT.shape}"
+        if TGDT is not None: assert TGDT.shape == (86, 8, NLAT * NLON), f"--tgt_delta_file DT : forme {TGDT.shape}"
         print(f"écart de cibles pluie : {args.tgt_delta_file} (|D| moyen {float(np.abs(TGD).mean()):.4g})" + ("" if TGDT is None else f" ; température |DT| moyen {float(np.abs(TGDT).mean()):.4g}"), flush=True)
     PRS = None
     if args.pr_shrink:
@@ -447,7 +448,7 @@ def main() -> None:
                     Eb = np.ascontiguousarray(E_[:, :, :, a:b, :]).reshape(E_.shape[0], 12, 17, C)
                     qemu[v] = (tt(Eb[don_rows], torch.float16), tt(Eb[tgt_rows], torch.float16)); del Eb
             qtab = None
-            qmix = tt(np.load(ROOT / args.shift_qmix_file)["w"][a * 288:b * 288], torch.float32) if args.shift_qmix_file else None
+            qmix = tt(np.load(ROOT / args.shift_qmix_file)["w"][a * NLON:b * NLON], torch.float32) if args.shift_qmix_file else None
             if args.shift_tab_dir:  # v150 : quantiles TabICL précalculés hors chaîne ; mêmes donneurs et même grille exigés
                 zt = np.load(ROOT / args.shift_tab_dir / f"blk_{blk:02d}.npz")
                 assert np.allclose(zt["g_d"], g_d.cpu().numpy(), atol=1e-5) and np.allclose(zt["g_grid"], g_grid.cpu().numpy(), atol=1e-5), "v150 : donneurs ou grille G différents"
@@ -572,7 +573,7 @@ def main() -> None:
             assert shiftT is not None and shiftT.F2 is not None, "--shift_rule_file exige --shift_qh2 > 0 et --shift_qdm_fit ll"
             zr = np.load(ROOT / args.shift_rule_file); rn = [str(x) for x in zr["idx"]]
             assert {"FD", "ID"} <= set(filter(None, args.shift_qdm_idx.split(","))) or not (zr["WQ"][[rn.index("FD"), rn.index("ID")]].any() or zr["WH"][[rn.index("FD"), rn.index("ID")]].any()), "FD/ID pondérés : les ajouter à --shift_qdm_idx"
-            WQ_ = tt(zr["WQ"][:, a * 288:b * 288], torch.float32); WH_ = tt(zr["WH"][:, a * 288:b * 288], torch.float32)
+            WQ_ = tt(zr["WQ"][:, a * NLON:b * NLON], torch.float32); WH_ = tt(zr["WH"][:, a * NLON:b * NLON], torch.float32)
             kr = [rn.index(n) for n in GO.T_ORDER]; RULE = (WQ_[kr][None], WH_[kr][None], WQ_[rn.index("GSL")], WH_[rn.index("GSL")])
             if blk == s0: print(f"    règle (régime, indice) {args.shift_rule_file} : poids moyens wq {float(WQ_.mean()):.3f}, wh {float(WH_.mean()):.3f}", flush=True)
 
@@ -737,11 +738,11 @@ def main() -> None:
         loT_ = torch.tensor([0.0 if n_ not in ("TXx", "TNn") else -1e9 for n_ in GO.T_ORDER], device=dev)[None, :, None]; hiT_ = torch.tensor([365.0 if n_ not in ("TXx", "TNn") else 1e9 for n_ in GO.T_ORDER], device=dev)[None, :, None]
         hiP_ = torch.tensor([365.0 if n_ in ("CDD", "CWD", "R10mm") else 1e9 for n_ in GO.PR_ORDER], device=dev)[None, :, None]
         prS_blk = None
-        TGF_blk = None if TGF is None else tt(np.ascontiguousarray(TGF[:, TGF_IDX, a * 288:b * 288]), torch.float32)
-        TGD_blk = None if TGD is None else torch.nan_to_num(tt(np.ascontiguousarray(TGD[:, :, a * 288:b * 288]), torch.float32), nan=0.0)
-        TGDT_blk = None if TGDT is None else torch.nan_to_num(tt(np.ascontiguousarray(TGDT[:, :, a * 288:b * 288]), torch.float32), nan=0.0)
+        TGF_blk = None if TGF is None else tt(np.ascontiguousarray(TGF[:, TGF_IDX, a * NLON:b * NLON]), torch.float32)
+        TGD_blk = None if TGD is None else torch.nan_to_num(tt(np.ascontiguousarray(TGD[:, :, a * NLON:b * NLON]), torch.float32), nan=0.0)
+        TGDT_blk = None if TGDT is None else torch.nan_to_num(tt(np.ascontiguousarray(TGDT[:, :, a * NLON:b * NLON]), torch.float32), nan=0.0)
         if PRS is not None:
-            prS_blk = (tt(np.ascontiguousarray(PRS[0][:, :, a * 288:b * 288]), torch.float32), tt(np.ascontiguousarray(PRS[1][:, :, a * 288:b * 288]), torch.float32))
+            prS_blk = (tt(np.ascontiguousarray(PRS[0][:, :, a * NLON:b * NLON]), torch.float32), tt(np.ascontiguousarray(PRS[1][:, :, a * NLON:b * NLON]), torch.float32))
             # 09/11 : diagnostic seul, sauté pour les blocs sans terre (8, 47) où max() sur un tenseur vide plantait
             if blk == s0 and bool(torch.isfinite(prS_blk[0]).any(dim=2).any(dim=0).all()):
                 q_ = GI.predict_quadratic(cY, G245).reshape(len(G245), 15, C).float()[:, kP]; ok_ = torch.isfinite(prS_blk[0])
