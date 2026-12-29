@@ -30,11 +30,23 @@ def run(root: Path, *command: str) -> None:
     subprocess.run([sys.executable, "-u", "-m", *command], check=True, env=os.environ | {"CLIMX_ROOT": str(root)})
 
 
-def linear_in_g(g_train: np.ndarray, y_train: np.ndarray, g: np.ndarray, degree: int = 1) -> np.ndarray:
-    """Per cell and index, least-squares polynomial in G."""
+DAY_COUNTS = [INDEX_ORDER.index(k) for k in ("FD", "SU", "ID", "TR", "GSL", "WSDI", "CSDI", "CDD", "CWD", "R10mm")]
+YEAR_LENGTH = np.array([365.0] * 85 + [364.0])  # the SSP series stop one day early, on 30 December 2100
+
+
+def regression_in_g(g_train: np.ndarray, y_train: np.ndarray, g: np.ndarray, degree: int) -> np.ndarray:
+    """Per cell and index, least-squares polynomial in G; day counts are fitted as fractions of the year.
+
+    Without that, a cell that is always at 365 days would be scored on the missing day of 2100 only, and any method that
+    knows the calendar would look good against the regression.
+    """
+    y = y_train.copy()
+    y[:, DAY_COUNTS] /= np.tile(YEAR_LENGTH, len(y) // 86)[:, None, None]
     centre = g_train.mean()
-    coef = np.linalg.lstsq(np.vander(g_train - centre, degree + 1), y_train.reshape(len(y_train), -1), rcond=None)[0]
-    return (np.vander(g - centre, degree + 1) @ coef).reshape(len(g), *y_train.shape[1:])
+    coef = np.linalg.lstsq(np.vander(g_train - centre, degree + 1), y.reshape(len(y), -1), rcond=None)[0]
+    out = (np.vander(g - centre, degree + 1) @ coef).reshape(len(g), *y.shape[1:])
+    out[:, DAY_COUNTS] = np.clip(out[:, DAY_COUNTS], 0, 1) * YEAR_LENGTH[:, None, None]
+    return out
 
 
 def main(root: Path, options: list[str]) -> None:
@@ -78,29 +90,33 @@ def main(root: Path, options: list[str]) -> None:
 
     candidates = {
         "emulator": pred,
-        "linear in G": linear_in_g(g_ssp, y_ssp, g["ssp370"]),
-        "mean of ssp126 and ssp585, per year": (y["ssp126"] + y["ssp585"]) / 2,
-        "training climatology": np.broadcast_to(y_ssp.mean(0), truth.shape),
+        "quadratic in G": regression_in_g(g_ssp, y_ssp, g["ssp370"], 2),
+        "linear in G": regression_in_g(g_ssp, y_ssp, g["ssp370"], 1),
+        "training mean": np.broadcast_to(y_ssp.mean(0), truth.shape),
     }
     lat, lon = hist.lat.values, hist.lon.values
-    truth_full = official.to_full_grid(truth, lat, lon)
-    scores = {k: official.score(truth_full, official.to_full_grid(v, lat, lon)) for k, v in candidates.items()}
-    cells = {k: float(np.mean(np.nanmean(official.cell_nnse(truth, v), 1))) for k, v in candidates.items()}
+    full = {k: official.to_full_grid(v, lat, lon) for k, v in candidates.items()}
+    calendar = (truth[:-1].std(0) == 0) & (truth.std(0) > 1e-3)  # cells that vary only through the length of 2100
+    strict_truth = np.where(calendar, 0.0, truth)  # a constant truth is ignored by the official score
+    scores = {k: official.score(official.to_full_grid(truth, lat, lon), v) for k, v in full.items()}
+    strict = {k: official.score(official.to_full_grid(strict_truth, lat, lon), v) for k, v in full.items()}
 
-    print(f"\nssp370 held out, 2015-2100, 216 cells. Chain: {seconds:.0f} s, {memory:.1f} GB, {os.cpu_count()} CPUs")
-    print("official score (rnNSE, land regions) after nearest-neighbour upsampling to 192 x 288;")
-    print("1 = perfect, 0 = as good as the true mean of each cell over 2015-2100\n")
-    names = list(candidates)
-    print(f"{'':10}" + "".join(f"{k[:21]:>23}" for k in names))
+    print(f"\nssp370 held out, 2015-2100, 216 cells. Chain: {seconds:.0f} s, {memory:.1f} GB")
+    print("Official score (rnNSE, land regions) after nearest-neighbour upsampling to 192 x 288:")
+    print("1 = perfect, 0 = as good as the true mean of each cell over 2015-2100.")
+    print("The regressions predict the indices directly, with the same G; they give no daily fields.\n")
+    print(f"{'':10}" + "".join(f"{k:>16}" for k in candidates))
     for i in [*INDEX_ORDER, "all"]:
-        print(f"{i:10}" + "".join(f"{scores[k][i]:23.3f}" for k in names))
-    print(f"{'216 cells':10}" + "".join(f"{cells[k]:23.3f}" for k in names) + "   (plain mean, sea included)")
+        print(f"{i:10}" + "".join(f"{scores[k][i]:16.3f}" for k in candidates))
+    print(f"{'all *':10}" + "".join(f"{strict[k]['all']:16.3f}" for k in candidates))
+    most = max(int(c.sum()) for c in calendar)
+    print(f"* without the cells (up to {most} for one index) that vary only because the 2100 series is one day short")
     report = {
         "seconds": seconds,
         "memory_GB": memory,
         "options": options,
         "official_score": scores,
-        "mean_cell_nnse": cells,
+        "without_calendar_cells": strict,
     }
     (root / "results/lite_ssp370.json").write_text(json.dumps(report, indent=1) + "\n")
 
