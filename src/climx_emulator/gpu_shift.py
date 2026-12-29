@@ -119,8 +119,7 @@ class ShiftTarget:
     def __init__(self, Xd: dict, yi_d: torch.Tensor, mo_d: torch.Tensor, doy_d: torch.Tensor, g_d: torch.Tensor,
                  idx_fn, g_grid: torch.Tensor, scale: bool = True, pr_scale: bool = False, log: bool = False,
                  qdm_idx: set | None = None, hd: float = 0.0, qfit: str = "lin", qh: float = 0.65,
-                 qh_hi: float = 0.0, qh_g: tuple = (0.0, 1.0), pr_kant: bool = False, qtab_pr=None, qtab_pr_w: float = 0.5, qtab: dict | None = None, qtab_w: float = 0.5, qtab_idx: set | None = None, qh2: float = 0.0, qmix: torch.Tensor | None = None,
-                 keep2: bool = False):
+                 qh_hi: float = 0.0, qh_g: tuple = (0.0, 1.0), pr_kant: bool = False, qtab_pr=None, qtab_pr_w: float = 0.5, qtab: dict | None = None, qtab_w: float = 0.5, qtab_idx: set | None = None, qh2: float = 0.0, qmix: torch.Tensor | None = None):
         """Xd : {var: (Td, C)} séries journalières des donneurs concaténées ; yi_d (Td,) indice d'année donneuse 0..nyd−1 ;
         g_d (nyd,) G de chaque année donneuse ; idx_fn(xs, years, doy) → (n_years, 15, C) ; g_grid (ngrid,).
         qdm_idx : noms d'indices dont la cible est calculée par déplacement PAR QUANTILES mensuels (17 niveaux, linéaires en G)
@@ -188,20 +187,15 @@ class ShiftTarget:
                     Fq[gi] = _wmean(idx_fn(xq, yi_d, doy_d), g_d, g_grid[gi], hd)
                     del xq
                 return Fq
-            Fq = _Fq(QDON, QGRID); Fq2 = None
-            if qh2 > 0 and qfit == "ll" and (keep2 or (qmix is not None and bool((qmix > 0).any()))):  # v168 (06/11) : cible décalée PAR RÉGIME — Fq ← Fq + w·(Fq(qh2) − Fq), w par case
+            Fq = _Fq(QDON, QGRID)
+            if qh2 > 0 and qfit == "ll" and qmix is not None and bool((qmix > 0).any()):  # v168 (06/11) : cible décalée PAR RÉGIME — Fq ← Fq + w·(Fq(qh2) − Fq), w par case
                 QD2 = {}; QG2 = {}
                 for v in TV:
                     Qd = QD.monthly_quantiles(Xd[v], yi_d, mo_d, doy_d, nyd)
                     QD2[v] = torch.cummax(torch.einsum("qn,nmlc->qmlc", _llm(g_d, g_d, qh2).float(), Qd), dim=2).values; QG2[v] = torch.cummax(torch.einsum("qn,nmlc->qmlc", _llm(g_d, g_grid, qh2).float(), Qd), dim=2).values; del Qd
-                if keep2:  # v172 (07/11) : seconde cible décalée GARDÉE à part (h = qh2), combinée indice par indice dans la chaîne (--shift_rule_file)
-                    Fq2 = _Fq(QD2, QG2); del QD2, QG2
-                    if log:
-                        print(f"    cible décalée : seconde cible gardée à part, quantiles h = {qh2}", flush=True)
-                else:
-                    Fq = Fq + qmix.to(Fq.dtype)[None, None, :] * (_Fq(QD2, QG2) - Fq); del QD2, QG2
-                    if log:
-                        print(f"    cible décalée : mélange par régime avec quantiles h = {qh2} (poids moyen {float(qmix.mean()):.2f})", flush=True)
+                Fq = Fq + qmix.to(Fq.dtype)[None, None, :] * (_Fq(QD2, QG2) - Fq); del QD2, QG2
+                if log:
+                    print(f"    cible décalée : mélange par régime avec quantiles h = {qh2} (poids moyen {float(qmix.mean()):.2f})", flush=True)
             if qtab is not None and qfit != "lin":  # v150 (06/11) : mélange avec le transport par quantiles TabICL fine-tuné (v144, ajustement croisé)
                 QDt = {v: torch.where(torch.isnan(qtab[v][0]), QDON[v], torch.cummax(torch.nan_to_num(qtab[v][0]), dim=2).values) for v in TV}
                 QGt = {v: torch.where(torch.isnan(qtab[v][1]), QGRID[v], torch.cummax(torch.nan_to_num(qtab[v][1]), dim=2).values) for v in TV}
@@ -222,20 +216,16 @@ class ShiftTarget:
                 print(f"    cible décalée pluie : mélange {1 - qtab_pr_w:.2f} Kantorovich LL + {qtab_pr_w:.2f} Kantorovich TabICL (v183)", flush=True)
             if log:
                 print("    cible décalée pluie : couplage de Kantorovich (quantiles LL, atome des zéros réparti)", flush=True)
-        self.grid = g_grid.to(torch.float64); self.F = F; self.F2 = None
-        if qdm_idx and keep2 and Fq2 is not None:
-            self.F2 = F.clone(); self.F2[:, kq] = Fq2[:, kq]
+        self.grid = g_grid.to(torch.float64); self.F = F
         if log:
             print(f"    cible décalée : {nyd} donneurs, G* ∈ [{g_grid.min():.2f}, {g_grid.max():.2f}] ({len(g_grid)} points)", flush=True)
 
-    def __call__(self, G_t: torch.Tensor, second: bool = False) -> torch.Tensor:
+    def __call__(self, G_t: torch.Tensor) -> torch.Tensor:
         """→ (len(G_t), 15, C) par interpolation linéaire en G (bornée aux extrémités de la grille) ; si des quantiles émulés
         existent et que G_t est l'axe des années cibles (même longueur), les indices qdm prennent la valeur par année."""
         g = G_t.to(torch.float64).clamp(self.grid[0], self.grid[-1])
         j = torch.searchsorted(self.grid, g, right=True).clamp(1, len(self.grid) - 1)
         g0, g1 = self.grid[j - 1], self.grid[j]
         w = ((g - g0) / (g1 - g0).clamp(min=1e-9)).to(torch.float32)[:, None, None]
-        F_ = self.F2 if second else self.F
-        assert F_ is not None, "seconde cible décalée absente (keep2 / qh2)"
-        out = (1 - w) * F_[j - 1] + w * F_[j]
+        out = (1 - w) * self.F[j - 1] + w * self.F[j]
         return out
