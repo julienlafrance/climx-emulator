@@ -208,7 +208,7 @@ def to_years(x: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, ny: int
 
 
 def optimise_pr(pr: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, thr95: torch.Tensor, targets: torch.Tensor,
-                sigma: torch.Tensor, lam: float = 0.3, log: bool = False, repair: bool = False, refine: int = 0) -> torch.Tensor:
+                sigma: torch.Tensor, lam: float = 0.3, log: bool = False, refine: int = 0) -> torch.Tensor:
     """Déforme pr (T, C) pour que les indices de pluie visent targets (ny, 6, C) ; sigma (6, C) pondère la perte.
     steps=0 → pas d'optimisation continue ; repair → réparation discrète CDD/CWD après coup ;
     refine>0 → passe finale d'intensités des jours humides (refine_intensities, `refine` pas) après la réparation."""
@@ -219,8 +219,7 @@ def optimise_pr(pr: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, thr
     thr = thr95[None].expand(ny, -1, -1)
     with torch.no_grad():
         P = P0
-        if repair:
-            P = repair_runs(P, targets[:, 1], targets[:, 2])
+        P = repair_runs(P, targets[:, 1], targets[:, 2])
     if refine > 0:
         P = refine_intensities(P.detach(), thr, targets, sigma, steps=refine, lam=lam)
     with torch.no_grad():
@@ -262,7 +261,7 @@ def repair_pr_disc(pr: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, 
 
 def repair_t_counts(tasmax: torch.Tensor, tasmin: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor,
                     targets: torch.Tensor, delta: float = 0.05,
-                    extremes: bool = False, log: bool = False, sat_freq: torch.Tensor | None = None, p_sat: float = 0.9,
+                    log: bool = False, sat_freq: torch.Tensor | None = None, p_sat: float = 0.9,
                     u: float | None = None, coh: torch.Tensor | None = None, K: int | None = None, coh_dmax: float = 3.0, coh2: bool = False):
     """Réparation discrète EXACTE (après optimise_temp) : FD (tasmin<0 °C), SU (tasmax>25 °C), ID (tasmax<0 °C),
     TR (tasmin>20 °C) atteignent round(cible) jours par (année, cellule) en basculant de ±delta K les jours les plus
@@ -284,7 +283,7 @@ def repair_t_counts(tasmax: torch.Tensor, tasmin: torch.Tensor, year_idx: torch.
     #  (a) petits comptages FD et SU portés par une fraction φ = cible / coh des membres (les autres à 0) ; la moyenne d'ensemble reste round(K·cible)/K ;
     #  (b) cible d'extrême PAR MEMBRE cohérente avec son comptage (membre avec ≥ 1 jour : extrême du bon côté du seuil) et de moyenne d'ensemble = cible.
     NCOH, TEXT = {}, {}
-    if coh is not None and u is not None and K and extremes:
+    if coh is not None and u is not None and K:
         mm = torch.arange(K, device=TX.device, dtype=targets.dtype); m_cur = int(round(u * K - 0.5)); assert 0 <= m_cur < K
         for j, jx, thr_ in ((0, 5, 273.15), (1, 4, 298.15)):
             c = torch.nan_to_num(targets[:, j]).clamp(min=0); c1 = coh[j].clamp(min=1.0)[None, :]
@@ -313,7 +312,7 @@ def repair_t_counts(tasmax: torch.Tensor, tasmin: torch.Tensor, year_idx: torch.
     # une cible TR entre 364 et 364,5 hors saturation) → ces membres ont TNn = 20 °C − δ et la moyenne d'ensemble tombe à t − f·(t − 20 + δ) (v327/v328 : tout l'écart
     # TNn restant de J14). Comptages INCHANGÉS, membres avec nuit fraîche INCHANGÉS ; seuls les membres sans nuit fraîche reçoivent la cible (t − f·lo)/(1 − f), bornée
     # à t ± coh_dmax, pour que la moyenne d'ensemble vaille t. Rien n'est fait là où le conflit FD ↔ TNn a déjà fixé une cible par membre.
-    if coh2 and u is not None and K and extremes:
+    if coh2 and u is not None and K:
         mm2 = torch.arange(K, device=TX.device, dtype=targets.dtype); m2 = int(round(u * K - 0.5)); assert 0 <= m2 < K
         j, jx, thr_ = 3, 5, 293.15
         Nall = torch.minimum(torch.floor(targets[:, j].clamp(min=0)[None] + (mm2[:, None, None] + 0.5) / K), ndays[None])
@@ -325,18 +324,17 @@ def repair_t_counts(tasmax: torch.Tensor, tasmin: torch.Tensor, year_idx: torch.
         ok = torch.isfinite(t_) & (t_ > thr_) & (f > 0) & (f < 1) & ~frais[m2]
         if jx in TEXT: ok = ok & (TEXT[jx] == t_)
         TEXT[jx] = torch.where(ok, Ti, TEXT.get(jx, t_))
-    if extremes:
-        for X, j, kind in ((TX, 4, "max"), (TN, 5, "min")):
-            t = TEXT.get(j, targets[:, j])[:, None, :].to(X.dtype)
-            if kind == "max":
-                Y = torch.where(valid, torch.minimum(X, t), X); arg = torch.nan_to_num(Y, nan=-1e9).argmax(1, keepdim=True)
-            else:
-                Y = torch.where(valid, torch.maximum(X, t), X); arg = torch.nan_to_num(Y, nan=1e9).argmin(1, keepdim=True)
-            Y = Y.scatter(1, arg, t)
-            X.copy_(Y)
+    for X, j, kind in ((TX, 4, "max"), (TN, 5, "min")):
+        t = TEXT.get(j, targets[:, j])[:, None, :].to(X.dtype)
+        if kind == "max":
+            Y = torch.where(valid, torch.minimum(X, t), X); arg = torch.nan_to_num(Y, nan=-1e9).argmax(1, keepdim=True)
+        else:
+            Y = torch.where(valid, torch.maximum(X, t), X); arg = torch.nan_to_num(Y, nan=1e9).argmin(1, keepdim=True)
+        Y = Y.scatter(1, arg, t)
+        X.copy_(Y)
     # jours extrêmes protégés pendant les comptages (TXx/TNn restent exacts)
-    pTX = torch.zeros_like(valid).scatter(1, torch.nan_to_num(TX, nan=-1e9).argmax(1, keepdim=True), True) if extremes else torch.zeros_like(valid)
-    pTN = torch.zeros_like(valid).scatter(1, torch.nan_to_num(TN, nan=1e9).argmin(1, keepdim=True), True) if extremes else torch.zeros_like(valid)
+    pTX = torch.zeros_like(valid).scatter(1, torch.nan_to_num(TX, nan=-1e9).argmax(1, keepdim=True), True)
+    pTN = torch.zeros_like(valid).scatter(1, torch.nan_to_num(TN, nan=1e9).argmin(1, keepdim=True), True)
     inf = torch.tensor(float("inf"), device=TX.device, dtype=TX.dtype)
     for X, j, thr, below in ((TN, 0, 273.15, True), (TX, 1, 298.15, False), (TX, 2, 273.15, True), (TN, 3, 293.15, False)):
         tj = targets[:, j].clamp(min=0)

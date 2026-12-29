@@ -48,7 +48,7 @@ def test_counts_and_extremes_are_exact(temperature):
     fine &= (n[:, 2] < 365) == (target[:, 4] > 273.2)
     fine &= (n[:, 0] + n[:, 3] <= 365) & (n[:, 1] + n[:, 2] <= 365)
     assert fine.sum() > 20
-    x, m = GO.repair_t_counts(tx, tn, YEAR, DOY, target, extremes=True)
+    x, m = GO.repair_t_counts(tx, tn, YEAR, DOY, target)
     after = indices(tasmax=x, tasmin=m)
     for j, name in enumerate(GO.T_ORDER[:4]):
         assert torch.equal(after[name][fine], n[:, j][fine]), name
@@ -58,7 +58,8 @@ def test_counts_and_extremes_are_exact(temperature):
 def test_members_average_to_the_target(temperature):
     """Dithering: K members with integer counts whose mean is the real-valued target, to 1/(2K)."""
     _, tx, tn = temperature
-    target = torch.zeros(YEARS, 8, CELLS)
+    before = indices(tasmax=tx, tasmin=tn)
+    target = torch.stack([before[k] for k in GO.T_ORDER], 1)
     target[:, 0] = 40.37  # FD
     members = 8
     total = 0

@@ -41,26 +41,15 @@ def parse() -> argparse.Namespace:
     p.add_argument("--k", type=int, default=K_RANK)
     p.add_argument("--holdout", default="", help="scénario tenu (CV pleine résolution) : entraînement sur les autres, "
                                                   "prédiction de ses années, nNSE par cellule sauvegardé")
+    p.add_argument("--indices_only", action="store_true", help="écrit les indices des années d'entraînement et du scénario tenu, puis passe au bloc suivant")
     p.add_argument("--opt_lam", type=float, default=0.3)
-    p.add_argument("--pr_repair", action="store_true", help="réparation discrète CDD/CWD (gpu_opt.repair_runs) après --pr_opt")
     p.add_argument("--pr_refine", type=int, default=0, help="pas de la passe finale d'intensités des jours humides après réparation")
     p.add_argument("--pr_exact", type=int, default=0, help="tours de la passe EXACTE finale par membre (Rx5day, R95p, SDII sur les cibles ; v91) ; 0 = inactif")
     p.add_argument("--pr_exact_iters", type=int, default=18, help="itérations de bissection par facteur de la passe exacte")
     p.add_argument("--pr_exact_tol", type=float, default=0.03, help="passe exacte : repli au champ d'origine si une cible reste à plus de cette fraction (v93) ; 0 = jamais")
-    p.add_argument("--base_interp", action="store_true", help="base journalière interpolée entre milieux de mois (pas de marche)")
-    p.add_argument("--t_opt", action="store_true",
-                   help="optimise tasmax/tasmin prédits pour viser l'espérance de FD,SU,ID,TR,TXx,TNn,WSDI,CSDI (gpu_opt.optimise_temp)")
-    p.add_argument("--save_train_idx", action="store_true",
-                   help="sauvegarde les indices d'entraînement (n, 15, C), G et étiquettes scénario/année dans le bloc")
     p.add_argument("--tgt_fit", default="global", choices=["global", "ssp"],
                    help="années utilisées pour ajuster les cibles d'indices (quadratique en G) : toutes ou SSP seuls")
-    p.add_argument("--t_repair", action="store_true", help="réparation discrète exacte FD/SU/ID/TR après temp_opt (gpu_opt.repair_t_counts)")
-    p.add_argument("--t_rep_ext", action="store_true", help="avec --t_repair : TXx/TNn exacts aussi")
-    p.add_argument("--gsl_repair", action="store_true", help="réparation discrète exacte de GSL sur tas (cible quadratique SSP)")
-    p.add_argument("--gsl_build", action="store_true", help="après --gsl_repair : construction exacte de GSL (début/fin de coût minimal) sur les cas non exacts")
     p.add_argument("--gsl_build_dmax", type=float, default=8.0)
-    p.add_argument("--pr_dither", action="store_true", help="avec --dither : passe discrète tramée de la pluie par membre (CDD/CWD, R10mm exacts vers ⌊cible+u⌋)")
-    p.add_argument("--spell_K", action="store_true", help="tramage fin des petites cibles WSDI/CSDI (longueurs de vague réparties sur les membres)")
     p.add_argument("--tgt_shift", type=float, default=0.0, help="poids de la cible « ensemble décalé » (gpu_shift) mélangée aux cibles T et GSL")
     p.add_argument("--shift_grid", type=int, default=25)
     p.add_argument("--tgt_shift_idx", default="", help="indices T/GSL recevant la cible décalée (vide = tous)")
@@ -72,7 +61,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--shift_qh_hi", type=float, default=0.0, help="v220 : fenêtre LL adaptative du transport : h = shift_qh au bord bas de G, shift_qh_hi à l'intérieur (0 = fenêtre fixe)")
     p.add_argument("--shift_qh_ramp", default="0.45,0.75", help="v220 : rampe de la fenêtre adaptative, en K au-dessus du G minimal des donneurs SSP")
     p.add_argument("--shift_qh", type=float, default=0.65, help="bande passante LL (K) des quantiles lissés (--shift_qdm_fit ll, --shift_pr_kant)")
-    p.add_argument("--shift_pr_kant", action="store_true", help="avec --shift_pr W : indices pluie de la cible décalée par couplage de Kantorovich (v143) au lieu du rapport des moyennes")
     p.add_argument("--shift_tab_dir", default="", help="avec --shift_qdm_fit ll : dossier de quantiles TabICL par bloc (v150, blk_NN.npz) mélangés au transport par quantiles")
     p.add_argument("--shift_tab_pr_dir", default="", help="v183 (09/11) : avec --shift_pr_kant, dossier de quantiles TabICL de pluie par bloc (v183_tab_pr_quantiles.py) ; second transport de Kantorovich mélangé")
     p.add_argument("--shift_tab_pr_w", type=float, default=0.5, help="v183 : poids du transport de Kantorovich TabICL (pluie)")
@@ -86,7 +74,6 @@ def parse() -> argparse.Namespace:
                    help="réparations : saturé (365, 364 en 2100) si la fréquence de saturation des années SSP d'entraînement ≥ ce seuil, ou cible ≥ 364,5 (0 = cible seule)")
     p.add_argument("--tgt_local", type=float, default=0.0,
                    help="cibles des 8 indices température par régression locale linéaire en G (noyau gaussien h K, années --tgt_fit) au lieu de la quadratique (0 = quadratique)")
-    p.add_argument("--spell_repair", action="store_true", help="réparation discrète exacte WSDI/CSDI (gpu_opt.repair_spells) après --t_repair")
     p.add_argument("--spell_dmax", type=float, default=20.0)
     p.add_argument("--t_coh2", action="store_true", help="v329 : conflit TR/TNn (cible TNn par membre pour les membres sans nuit à 20 °C ou moins ; comptages inchangés)")
     p.add_argument("--spell_iters2", type=int, default=0, help="v320 : itérations supplémentaires de la réparation des vagues, restreintes aux années encore en écart")
@@ -94,7 +81,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--ns_skew", type=float, default=0.0, help="correction analytique de Nash-Sutcliffe des cibles des années cibles (v114) : ŷ = m − λ·κ3/D̃, κ3 = 3e moment conditionnel (au G cible) des résidus in-sample (LL h=tgt_local sur les années SSP pour T/GSL, quadratique toutes années pour la pluie), D̃ = Σ(m−m̄)² + Σσ² ; CV : λ = 1 → +1e-3")
     p.add_argument("--ns_shrink_lam", type=float, default=0.0, help="λ2 du terme de rétrécissement 2(m−m̄)σ²/D̃ (0 = absent ; CV v114b : λ1 = 2, λ2 = 0,5)")
     p.add_argument("--ns_idx", default="FD,SU,ID,TR,GSL,TXx,TNn,WSDI,CSDI,Rx5day,CDD,CWD,R95p,SDII,R10mm", help="indices corrigés par --ns_skew")
-    p.add_argument("--t_coh", action="store_true", help="v312 : tramage cohérent FD/TNn et SU/TXx (gpu_opt_coh.repair_t_counts)")
     p.add_argument("--ic_mem", type=float, default=0.0,
                    help="mémoire de l'état initial : cibles 2015-2017 += ρ·(1, ½, ¼)·résidu commun des SSP d'entraînement")
     p.add_argument("--ic_idx", default="FD,SU,TR,GSL,TXx,TNn,WSDI", help="indices concernés par --ic_mem")
@@ -134,6 +120,14 @@ def save_member(prefix: Path, m: int, xs: dict, rows: tuple[int, int]) -> None:
     tmp = path.with_suffix(".tmp")
     with open(tmp, "wb") as fh:
         np.savez(fh, rows=np.array(rows), **{v: xs[v].detach().cpu().numpy().astype(np.float32) for v in GI.VARS})
+    tmp.rename(path)
+
+
+def save_block(path: Path, **arrays) -> None:
+    """Écriture atomique (un crash ne laisse pas de bloc tronqué) ; via un descripteur ouvert, sinon np.savez ajouterait « .npz » au nom temporaire."""
+    tmp = path.with_suffix(".tmp")
+    with open(tmp, "wb") as fh:
+        np.savez(fh, **arrays)
     tmp.rename(path)
 
 
@@ -225,12 +219,18 @@ def main() -> None:
         # --- indices, moyennes mensuelles, gabarits d'entraînement
         Y = torch.cat([idx(X[s], tt(tm[s]["year"]), DOY[s]) for s in scn], 0)  # (n, 15, C)
         Gtr = torch.cat([Gs[s] for s in scn])
+        if args.indices_only:
+            h = args.holdout
+            save_block(path, train_idx=Y.cpu().numpy().astype(np.float32), train_G=Gtr.cpu().numpy(), train_scn=np.concatenate([[s] * len(YRS[s]) for s in scn]),
+                       train_year=np.concatenate([YRS[s] for s in scn]), gt_holdout=idx(X[h], tt(tm[h]["year"]), DOY[h]).cpu().numpy().astype(np.float32),
+                       holdout_G=Gs[h].cpu().numpy(), holdout_years=YRS[h], rows=np.array([a, b]))
+            print(f"bloc {blk:2d} : indices écrits ({time.time()-t0:.0f}s)", flush=True); continue
         M = {v: torch.cat([GI.monthly_means(X[s][v], YI[s], MO[s], len(YRS[s])) for s in scn], 0) for v in GI.VARS}
         coef = {v: GI.fit_monthly(Gtr, M[v]) for v in GI.VARS}
         off = np.cumsum([0] + [len(YRS[s]) for s in scn])
         tmpl = {v: torch.cat([GI.templates(X[s][v], M[v][off[i]:off[i + 1]], YI[s], MO[s], DOY[s], len(YRS[s]), v == "pr",
-                                           interp=args.base_interp) for i, s in enumerate(scn)], 0) for v in GI.VARS}
-        recon = lambda G_t, sel, yi, mo, dy: GI.reconstruct(coef, G_t, tmpl, sel, yi, mo, dy, interp=args.base_interp)  # noqa: E731
+                                           interp=True) for i, s in enumerate(scn)], 0) for v in GI.VARS}
+        recon = lambda G_t, sel, yi, mo, dy: GI.reconstruct(coef, G_t, tmpl, sel, yi, mo, dy, interp=True)  # noqa: E731
         # --- candidats : z² des résidus du fit quadratique des indices
         n = Y.shape[0]
         fit_rows = torch.ones(n, dtype=torch.bool, device=dev)
@@ -316,7 +316,7 @@ def main() -> None:
                 qtab_pr = (tt(zp["Qd_pr"], torch.float32), tt(zp["Qg_pr"], torch.float32)); del zp
             shiftT = GS.ShiftTarget(Xd, yi_d, mo_d, doy_d, g_d, idx, g_grid, pr_scale=args.shift_pr > 0, log=(blk == s0),
                                     qdm_idx=set(filter(None, args.shift_qdm_idx.split(","))) or None,
-                                    qh=args.shift_qh, qh_hi=args.shift_qh_hi, qh_g=QHG, pr_kant=args.shift_pr_kant, qtab_pr=qtab_pr, qtab_pr_w=args.shift_tab_pr_w, qtab=qtab, qtab_w=args.shift_tab_w, qtab_idx=set(filter(None, args.shift_tab_idx.split(","))) or None, qh2=args.shift_qh2, qmix=qmix)
+                                    qh=args.shift_qh, qh_hi=args.shift_qh_hi, qh_g=QHG, pr_kant=True, qtab_pr=qtab_pr, qtab_pr_w=args.shift_tab_pr_w, qtab=qtab, qtab_w=args.shift_tab_w, qtab_idx=set(filter(None, args.shift_tab_idx.split(","))) or None, qh2=args.shift_qh2, qmix=qmix)
             shiftL = None
             if HIST2 is not None and args.shift_hist_tab_idx:  # v214 : cible décalée LL seule (donneurs SSP, sans TabICL ni pluie) pour isoler la moitié LL
                 torch.cuda.empty_cache()
@@ -352,14 +352,12 @@ def main() -> None:
                 if s_ != "historical": rows_s[off[i_s]:off[i_s + 1] - 1] = True  # années SSP hors la dernière (2100, 364 j)
             satF = (Y[rows_s] >= 364.999).float().mean(0)  # (15, C)
 
-        cposF = None
-        if args.t_coh:  # v312 : moyenne des comptages POSITIFS (FD, SU) des années SSP d'entraînement, par case
-            rows_c = torch.zeros(n, dtype=torch.bool, device=dev)
-            for i_s, s_ in enumerate(scn):
-                if s_ != "historical": rows_c[off[i_s]:off[i_s + 1] - 1] = True
-            Yc_ = Y[rows_c][:, [GI.INDEX_ORDER.index("FD"), GI.INDEX_ORDER.index("SU")]].float(); pos_ = (Yc_ > 0.5).float()
-            cposF = torch.where(pos_.sum(0) > 0, (Yc_ * pos_).sum(0) / pos_.sum(0).clamp(min=1.0), torch.ones_like(pos_[0])).clamp(min=1.0)  # (2, C)
-            if blk == s0: print(f"    tramage cohérent : comptage positif moyen FD {float(cposF[0].mean()):.1f}, SU {float(cposF[1].mean()):.1f} ; cases à moyenne < 5 j : FD {float((cposF[0] < 5).float().mean()):.1%}, SU {float((cposF[1] < 5).float().mean()):.1%}", flush=True)
+        rows_c = torch.zeros(n, dtype=torch.bool, device=dev)
+        for i_s, s_ in enumerate(scn):
+            if s_ != "historical": rows_c[off[i_s]:off[i_s + 1] - 1] = True
+        Yc_ = Y[rows_c][:, [GI.INDEX_ORDER.index("FD"), GI.INDEX_ORDER.index("SU")]].float(); pos_ = (Yc_ > 0.5).float()
+        cposF = torch.where(pos_.sum(0) > 0, (Yc_ * pos_).sum(0) / pos_.sum(0).clamp(min=1.0), torch.ones_like(pos_[0])).clamp(min=1.0)  # (2, C)
+        if blk == s0: print(f"    tramage cohérent : comptage positif moyen FD {float(cposF[0].mean()):.1f}, SU {float(cposF[1].mean()):.1f} ; cases à moyenne < 5 j : FD {float((cposF[0] < 5).float().mean()):.1%}, SU {float((cposF[1] < 5).float().mean()):.1%}", flush=True)
         STK = [GI.INDEX_ORDER.index(x) for x in filter(None, args.tgt_stack.split(","))]
         med = {}
         if STK:
@@ -505,8 +503,6 @@ def main() -> None:
                       stage: str = "all", u: float | None = None, cont: dict | None = None) -> dict:
             """stage « all » : chaîne complète (ordre historique) ; « cont » : parties continues seules (T optimisée, pluie) ;
             « disc » : réparations discrètes T/vagues/GSL sur `cont`, tramées par u."""
-            if not (args.pr_repair or args.t_opt):
-                return xs
             tg_all = GI.predict_quadratic(cY, G_t).reshape(len(G_t), 15, C).float()
             tg_all[:, kT8] = tgt_T(G_t)
             if prS_blk is not None and len(G_t) == 86:  # années cibles : (1−λ)·quad + λ·cible analogue (cases terre)
@@ -526,55 +522,35 @@ def main() -> None:
                 tgT = ns_fix(tgT, NSK["T"][0], NSK["T"][1], GO.T_ORDER, loT_, hiT_); tg = ns_fix(tg, NSK["P"][0], NSK["P"][1], GO.PR_ORDER, torch.zeros((), device=dev), hiP_)
             if len(G_t) == 86 and stage != "disc": LAST_TGT["T"] = tgT.detach(); LAST_TGT["P"] = tg.detach()  # cibles finales (contrôle sortie vs cible en CV)
             xs = dict(xs) if cont is None else dict(cont)
-            pr0 = xs["pr"]
-            if args.t_opt and stage != "disc":
+            if stage != "disc":
                 xs["tas"], xs["tasmax"], xs["tasmin"] = GO.optimise_temp(
                     xs["tas"], xs["tasmax"], xs["tasmin"], yi, dy, thr["tx90"], thr["tn10"], tgT, sigT,
                     steps=args.t_steps, lam=args.t_lam, log=(blk == s0))
             if stage == "cont":
-                if args.pr_repair:
-                    xs["pr"] = GO.optimise_pr(xs["pr"], yi, dy, thr["pr95"], tg, sigP, 
-                                              lam=args.opt_lam, log=False, repair=args.pr_repair, refine=args.pr_refine)
+                xs["pr"] = GO.optimise_pr(xs["pr"], yi, dy, thr["pr95"], tg, sigP, 
+                                          lam=args.opt_lam, log=False, refine=args.pr_refine)
                 return xs
-            if args.t_repair:
-                sf4 = None if satF is None else satF[[GI.INDEX_ORDER.index(x) for x in ("FD", "SU", "ID", "TR")]]
-                xs["tasmax"], xs["tasmin"] = GO.repair_t_counts(xs["tasmax"], xs["tasmin"], yi, dy, tgT,
-                                                                extremes=args.t_rep_ext, log=(blk == s0 and u is None), sat_freq=sf4,
-                                                                p_sat=args.sat_freq, u=u, coh=cposF, K=args.dither if args.dither > 1 else None, coh2=args.t_coh2)
-            if args.spell_repair:
-                cw, cc = (float(v) for v in args.spell_cut.split(","))
-                xs["tasmax"], xs["tasmin"] = GO.repair_spells(xs["tasmax"], xs["tasmin"], xs["tas"], yi, dy, thr["tx90"], thr["tn10"], tgT,
-                                                              cut=(cw, cc), dmax=args.spell_dmax, log=(blk == s0 and (u is None or u < 0.1)), u=u,
-                                                              K=args.dither if (args.dither > 1 and args.spell_K) else None, iters2=args.spell_iters2)
-            if args.gsl_repair:
-                iG = GI.INDEX_ORDER.index("GSL")
-                tgG = tgt_GSL(G_t)
-                if icG is not None and len(G_t) == 86:
-                    tgG = tgG.clone(); tgG[:3] += icG
-                if NSK is not None and len(G_t) == 86:
-                    tgG = ns_fix(tgG[:, None, :], NSK["G"][0], NSK["G"][1], ["GSL"], torch.zeros((), device=dev), torch.full((), 365.0, device=dev))[:, 0]
-                if len(G_t) == 86: LAST_TGT["G"] = tgG.detach()
-                xs["tas"] = GO.repair_gsl(xs["tas"], yi, dy, tgG, log=(blk == s0 and u is None),
-                                          sat_freq=None if satF is None else satF[iG], p_sat=args.sat_freq, u=u)
-                if args.gsl_build:
-                    xs["tas"] = GO.repair_gsl_build(xs["tas"], yi, dy, tgG, dmax=args.gsl_build_dmax, log=(blk == s0 and (u is None or u < 0.1)),
-                                                    sat_freq=None if satF is None else satF[iG], p_sat=args.sat_freq, u=u, K=args.dither if args.dither > 1 else None)
-            if stage == "disc" and args.pr_dither and u is not None and args.pr_repair:
-                xs["pr"] = GO.repair_pr_disc(xs["pr"], yi, dy, tg, u)
-                if args.pr_exact > 0:
-                    xs["pr"] = GO.exact_pr(xs["pr"], yi, dy, thr["pr95"], tg, rounds=args.pr_exact, iters=args.pr_exact_iters, revert_tol=args.pr_exact_tol, log=(blk == s0 and u < 0.1))
-            if stage == "disc" or not (args.pr_repair):
-                return xs
-            xs["pr"] = GO.optimise_pr(xs["pr"], yi, dy, thr["pr95"], tg, sigP, 
-                                      lam=args.opt_lam, log=(blk == s0), repair=args.pr_repair, refine=args.pr_refine)
-            if blk == s0:  # diagnostic : indices exacts vs cibles, avant / après
-                yr = tt(np.unique(np.asarray(yi.cpu()))) if False else None
-                for lab, p in (("avant", pr0), ("après", xs["pr"])):
-                    e = idx({"tas": None, "tasmax": None, "tasmin": None, "pr": p} | {k: v for k, v in xs.items() if k != "pr"},
-                            yi + 2000, dy)[:, kP]  # années relabellisées : seules les bornes d'année comptent
-                    d = (e - tg)
-                    print("    " + lab + " : " + "  ".join(f"{n} biais {d[:, j].mean():+.2f} MAE {d[:, j].abs().mean():.2f}"
-                                                            for j, n in enumerate(GO.PR_ORDER)), flush=True)
+            sf4 = None if satF is None else satF[[GI.INDEX_ORDER.index(x) for x in ("FD", "SU", "ID", "TR")]]
+            xs["tasmax"], xs["tasmin"] = GO.repair_t_counts(xs["tasmax"], xs["tasmin"], yi, dy, tgT,
+                                                            log=False, sat_freq=sf4,
+                                                            p_sat=args.sat_freq, u=u, coh=cposF, K=args.dither, coh2=args.t_coh2)
+            cw, cc = (float(v) for v in args.spell_cut.split(","))
+            xs["tasmax"], xs["tasmin"] = GO.repair_spells(xs["tasmax"], xs["tasmin"], xs["tas"], yi, dy, thr["tx90"], thr["tn10"], tgT,
+                                                          cut=(cw, cc), dmax=args.spell_dmax, log=(blk == s0 and u < 0.1), u=u,
+                                                          K=args.dither, iters2=args.spell_iters2)
+            iG = GI.INDEX_ORDER.index("GSL")
+            tgG = tgt_GSL(G_t)
+            if icG is not None and len(G_t) == 86:
+                tgG = tgG.clone(); tgG[:3] += icG
+            if NSK is not None and len(G_t) == 86:
+                tgG = ns_fix(tgG[:, None, :], NSK["G"][0], NSK["G"][1], ["GSL"], torch.zeros((), device=dev), torch.full((), 365.0, device=dev))[:, 0]
+            if len(G_t) == 86: LAST_TGT["G"] = tgG.detach()
+            xs["tas"] = GO.repair_gsl(xs["tas"], yi, dy, tgG, log=False,
+                                      sat_freq=None if satF is None else satF[iG], p_sat=args.sat_freq, u=u)
+            xs["tas"] = GO.repair_gsl_build(xs["tas"], yi, dy, tgG, dmax=args.gsl_build_dmax, log=(blk == s0 and u < 0.1),
+                                            sat_freq=None if satF is None else satF[iG], p_sat=args.sat_freq, u=u, K=args.dither)
+            xs["pr"] = GO.repair_pr_disc(xs["pr"], yi, dy, tg, u)
+            xs["pr"] = GO.exact_pr(xs["pr"], yi, dy, thr["pr95"], tg, rounds=args.pr_exact, iters=args.pr_exact_iters, revert_tol=args.pr_exact_tol, log=(blk == s0 and u < 0.1))
             return xs
 
         def untie(xs: dict, dy) -> dict:
@@ -596,20 +572,15 @@ def main() -> None:
 
         def predict(G_t, yi, mo, dy, yr, save_prefix: Path | None = None):
             """Indices prédits : série unique (sel) ou moyenne des indices sur les K membres ; save_prefix : champs journaliers par membre."""
-            if args.dither > 1:
-                xc = maybe_opt(recon(G_t, sel, yi, mo, dy), G_t, yi, dy, mo, yr, stage="cont")
-                acc = None
-                for m in range(args.dither):
-                    xm = untie(maybe_opt(None, G_t, yi, dy, mo, yr, stage="disc", u=(m + 0.5) / args.dither, cont=xc), dy)
-                    p_m = idx(xm, yr, dy)
-                    if save_prefix is not None:
-                        save_member(save_prefix, m, xm, (a, b))
-                    acc = p_m if acc is None else acc + p_m
-                return acc / args.dither
-            xm = untie(maybe_opt(recon(G_t, sel, yi, mo, dy), G_t, yi, dy, mo, yr), dy)
-            if save_prefix is not None:
-                save_member(save_prefix, 0, xm, (a, b))
-            return idx(xm, yr, dy)
+            xc = maybe_opt(recon(G_t, sel, yi, mo, dy), G_t, yi, dy, mo, yr, stage="cont")
+            acc = None
+            for m in range(args.dither):
+                xm = untie(maybe_opt(None, G_t, yi, dy, mo, yr, stage="disc", u=(m + 0.5) / args.dither, cont=xc), dy)
+                p_m = idx(xm, yr, dy)
+                if save_prefix is not None:
+                    save_member(save_prefix, m, xm, (a, b))
+                acc = p_m if acc is None else acc + p_m
+            return acc / args.dither
 
         extra = {}
         if args.holdout:
@@ -623,10 +594,6 @@ def main() -> None:
                      # instrument (interdit en soumission) : réponse forcée directe en espace des indices
                      "direct_holdout": GI.predict_quadratic(cY, Gs[h]).reshape(len(Gs[h]), 15, C).float().cpu().numpy(),
                      "direct_ssp_holdout": GI.predict_quadratic(cYT, Gs[h]).reshape(len(Gs[h]), 15, C).float().cpu().numpy()}
-            if args.save_train_idx:
-                extra.update({"train_idx": Y.cpu().numpy().astype(np.float32), "train_G": Gtr.cpu().numpy(),
-                              "train_scn": np.concatenate([[s] * len(YRS[s]) for s in scn]),
-                              "train_year": np.concatenate([YRS[s] for s in scn]), "holdout_G": Gs[h].cpu().numpy()})
         # --- ssp245 (inutile en CV : on ne garde que le tenu ; évite une optimisation coûteuse)
         if args.holdout:
             pred = torch.zeros((86, 15, C), device=dev)
@@ -634,15 +601,9 @@ def main() -> None:
             pred = predict(G245, yi245, mo245, doy245, tt(tax["year"]),
                            save_prefix=None if daily is None else daily / f"blk_{blk:02d}")  # (86, 15, C)
             assert pred.shape == (86, 15, C) and torch.isfinite(pred).all()
-        # écriture atomique : un crash ne laisse pas de bloc tronqué ; via un descripteur ouvert, sinon np.savez
-        # ajouterait « .npz » au nom temporaire et le glob « blk_*.npz » de l'assemblage le prendrait pour un bloc
-        if not args.holdout: extra.update({f"tgt_{k_}": v_.cpu().numpy().astype(np.float32) for k_, v_ in LAST_TGT.items()})  # v306 (12/12) : cibles finales sauvegardées aussi en mode final (compensation cible → sortie) ; aucun effet sur le calcul
-        tmp = path.with_suffix(".tmp")
-        with open(tmp, "wb") as fh:
-            np.savez(fh, pred=pred.cpu().numpy().astype(np.float32), selT=selT.cpu().numpy(), selP=selP.cpu().numpy(),
-                     scoreT=score["T"].cpu().numpy(), scoreP=score["P"].cpu().numpy(), rows=np.array([a, b]),
-                     train_years=np.concatenate([YRS[s] for s in scn]), **extra)
-        tmp.rename(path)
+        if not args.holdout: extra.update({f"tgt_{k_}": v_.cpu().numpy().astype(np.float32) for k_, v_ in LAST_TGT.items()})
+        save_block(path, pred=pred.cpu().numpy().astype(np.float32), selT=selT.cpu().numpy(), selP=selP.cpu().numpy(), scoreT=score["T"].cpu().numpy(),
+                   scoreP=score["P"].cpu().numpy(), rows=np.array([a, b]), train_years=np.concatenate([YRS[s] for s in scn]), **extra)
         del X, tmpl, M, Y; torch.cuda.empty_cache()
         ranks = " ".join(f"{g}={int(best[g].float().median())+1}" for g in best)
         print(f"bloc {blk:2d} lat[{a}:{b}] C={C} : {time.time()-t0:.0f}s | rang médian {ranks} | "
