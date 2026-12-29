@@ -55,8 +55,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--phys_fix", action="store_true", help="v181 (09/11) : en fin de membre, tasmin ≤ tasmax (échange) puis tasmin ≤ tas ≤ tasmax (écrêtage) (v180)")
     p.add_argument("--pr_exact_iters", type=int, default=18, help="itérations de bissection par facteur de la passe exacte")
     p.add_argument("--pr_exact_tol", type=float, default=0.03, help="passe exacte : repli au champ d'origine si une cible reste à plus de cette fraction (v93) ; 0 = jamais")
-    p.add_argument("--morph", action="store_true",
-                   help="morphing de distribution : σ̂, κ̂ (température) et m̂₂→θ (pluie) ajustés en G, appliqués au gabarit standardisé")
     p.add_argument("--base_interp", action="store_true", help="base journalière interpolée entre milieux de mois (pas de marche)")
     p.add_argument("--t_opt", action="store_true",
                    help="optimise tasmax/tasmin prédits pour viser l'espérance de FD,SU,ID,TR,TXx,TNn,WSDI,CSDI (gpu_opt.optimise_temp)")
@@ -300,14 +298,6 @@ def main() -> None:
                     if v == "pr":
                         out[v] = out[v].clamp(min=0)
                 return out
-        elif args.morph:
-            # statistiques de forme par année d'entraînement (concaténées) et leurs ajustements quadratiques en G
-            tstats, coef_m = {}, {}
-            for v in GI.VARS:
-                parts = [GI.monthly_stats(X[s][v], YI[s], MO[s], len(YRS[s]), ratio=(v == "pr")) for s in scn]
-                tstats[v] = {k: torch.cat([p[k] for p in parts], 0) for k in parts[0]}
-                coef_m[v] = {k: GI.fit_monthly(Gtr, tstats[v][k]) for k in tstats[v]}
-            recon = lambda G_t, sel, yi, mo, dy: GI.reconstruct_morph(coef_m, G_t, tmpl, sel, yi, mo, dy, tstats, interp=args.base_interp)  # noqa: E731
         else:
             recon = lambda G_t, sel, yi, mo, dy: GI.reconstruct(coef, G_t, tmpl, sel, yi, mo, dy, interp=args.base_interp)  # noqa: E731
         # --- candidats : z² des résidus du fit quadratique des indices
