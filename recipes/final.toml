@@ -12,8 +12,8 @@
 [common]
 # Options shared by both passes.
 options = """
-  --base_interp --pr_repair --pr_refine 120 --t_opt --t_trust --tgt_fit ssp
-  --t_force FD,SU,ID,TR,TXx,TNn,WSDI,CSDI --t_repair --t_rep_ext --gsl_repair --tgt_local 0.65 --sat_freq 0.9
+  --base_interp --pr_repair --pr_refine 120 --t_opt --tgt_fit ssp
+  --t_repair --t_rep_ext --gsl_repair --tgt_local 0.65 --sat_freq 0.9
   --spell_repair --spell_iters2 400 --spell_K --ic_mem 0.5 --tgt_stack FD,ID,GSL,TXx,TNn,CSDI --gsl_build
   --t_coh --dither 64 --pr_dither --pr_exact 2 --pr_exact_tol 0.03
   --tgt_shift 0.25 --tgt_shift_idx SU,TR,GSL,TXx,TNn,WSDI,CSDI

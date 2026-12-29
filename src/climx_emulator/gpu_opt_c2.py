@@ -128,7 +128,7 @@ def soft_t_indices(TX, TN, thr_tx, thr_tn, tau: float, tau_m: float) -> torch.Te
 
 
 def optimise_temp(tas, tasmax, tasmin, year_idx, doy, tx90, tn10, targets, sigma, steps: int = 150, lr: float = 0.05,
-                  lam: float = 0.3, log: bool = False, clamp: bool = True, trust: torch.Tensor | None = None):
+                  lam: float = 0.3, log: bool = False, clamp: bool = True):
     """Déforme additivement tasmax/tasmin (T, C) pour que 8 indices température visent targets (ny, 8, C) ;
     tas suit la déformation moyenne. Renvoie (tas', tasmax', tasmin')."""
     ny = int(year_idx.max().item()) + 1
@@ -149,8 +149,6 @@ def optimise_temp(tas, tasmax, tasmin, year_idx, doy, tx90, tn10, targets, sigma
     degenerate = torch.zeros((8, C), dtype=torch.bool, device=sigma.device)
     degenerate[counts] = targets[:, counts].mean(0) < 1.0
     w = torch.where(degenerate, torch.zeros_like(sig), 1.0 / sig)[None]  # (1, 8, C)
-    if trust is not None:
-        w = w * trust[None]  # (1, 8, C) : 0 là où la cible ne bat pas le gabarit
     sched = [(0.6, 0.6), (0.4, 0.4), (0.25, 0.25), (0.15, 0.15)]
     for i in range(steps):
         tau, tau_m = sched[min(i * len(sched) // steps, len(sched) - 1)]
@@ -263,7 +261,7 @@ def repair_pr_disc(pr: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, 
 
 
 def repair_t_counts(tasmax: torch.Tensor, tasmin: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor,
-                    targets: torch.Tensor, trust: torch.Tensor | None = None, delta: float = 0.05,
+                    targets: torch.Tensor, delta: float = 0.05,
                     extremes: bool = False, log: bool = False, sat_freq: torch.Tensor | None = None, p_sat: float = 0.9,
                     u: float | None = None, coh: torch.Tensor | None = None, K: int | None = None, coh_dmax: float = 3.0, coh2: bool = False):
     """Réparation discrète EXACTE (après optimise_temp) : FD (tasmin<0 °C), SU (tasmax>25 °C), ID (tasmax<0 °C),
@@ -275,7 +273,6 @@ def repair_t_counts(tasmax: torch.Tensor, tasmin: torch.Tensor, year_idx: torch.
     valid = ~torch.isnan(TX)
     ndays = valid.sum(1).to(targets.dtype)  # (ny, C)
     C = TX.shape[2]
-    on = (lambda j: torch.ones(C, dtype=torch.bool, device=TX.device)) if trust is None else (lambda j: trust[j] > 0)
     ar = torch.arange(365, device=TX.device)[None, :, None].expand(ny, 365, C).contiguous()
 
     def counts():
@@ -306,7 +303,7 @@ def repair_t_counts(tasmax: torch.Tensor, tasmin: torch.Tensor, year_idx: torch.
             else:        # FD ↔ TNn : membre actif → TNn sous 0 °C
                 Ta = torch.where(t_ > thr_, torch.full_like(t_, lo_), (t_ - (1 - f) * hi_) / f.clamp(min=1e-6)); Ti = torch.where(t_ > thr_, (t_ - f * lo_) / (1 - f).clamp(min=1e-6), torch.full_like(t_, hi_))
             Tm = torch.where(act, Ta, Ti); Tm = torch.minimum(torch.maximum(Tm, t_ - coh_dmax), t_ + coh_dmax)
-            ok = (on(j) & on(jx))[None, :] & torch.isfinite(t_)
+            ok = torch.isfinite(t_)
             ok = ok & (c > 0) & ((t_ < thr_) if j == 1 else (t_ > thr_)) & ~satm  # v312b (13/12) : SEULEMENT en conflit strict (cible d'extrême du mauvais côté du seuil alors que le comptage cible est > 0) ; partout ailleurs, code d'origine (v314 : la 1re version dispersait aussi les GRANDS comptages → membres à 0 jour de gel pour une cible de 150)
             TEXT[jx] = torch.where(ok & (f > 0) & (f < 1), Tm, t_)
             N0 = torch.minimum(torch.floor(c + u), ndays)
@@ -325,18 +322,18 @@ def repair_t_counts(tasmax: torch.Tensor, tasmin: torch.Tensor, year_idx: torch.
         Nall = torch.where(satm[None], ndays[None].expand_as(Nall), Nall)
         frais = Nall < ndays[None]; f = frais.to(targets.dtype).mean(0); t_ = targets[:, jx]; lo_ = thr_ - delta
         Ti = (t_ - f * lo_) / (1 - f).clamp(min=1e-6); Ti = torch.minimum(torch.maximum(Ti, t_ - coh_dmax), t_ + coh_dmax)
-        ok = (on(j) & on(jx))[None, :] & torch.isfinite(t_) & (t_ > thr_) & (f > 0) & (f < 1) & ~frais[m2]
+        ok = torch.isfinite(t_) & (t_ > thr_) & (f > 0) & (f < 1) & ~frais[m2]
         if jx in TEXT: ok = ok & (TEXT[jx] == t_)
         TEXT[jx] = torch.where(ok, Ti, TEXT.get(jx, t_))
     if extremes:
         for X, j, kind in ((TX, 4, "max"), (TN, 5, "min")):
-            t = TEXT.get(j, targets[:, j])[:, None, :].to(X.dtype); m = on(j)[None, None, :]
+            t = TEXT.get(j, targets[:, j])[:, None, :].to(X.dtype)
             if kind == "max":
                 Y = torch.where(valid, torch.minimum(X, t), X); arg = torch.nan_to_num(Y, nan=-1e9).argmax(1, keepdim=True)
             else:
                 Y = torch.where(valid, torch.maximum(X, t), X); arg = torch.nan_to_num(Y, nan=1e9).argmin(1, keepdim=True)
             Y = Y.scatter(1, arg, t)
-            X.copy_(torch.where(m, Y, X))
+            X.copy_(Y)
     # jours extrêmes protégés pendant les comptages (TXx/TNn restent exacts)
     pTX = torch.zeros_like(valid).scatter(1, torch.nan_to_num(TX, nan=-1e9).argmax(1, keepdim=True), True) if extremes else torch.zeros_like(valid)
     pTN = torch.zeros_like(valid).scatter(1, torch.nan_to_num(TN, nan=1e9).argmin(1, keepdim=True), True) if extremes else torch.zeros_like(valid)
@@ -354,9 +351,8 @@ def repair_t_counts(tasmax: torch.Tensor, tasmin: torch.Tensor, year_idx: torch.
         key_add = torch.where(valid & ~sat & ~P_, dist, inf); key_rem = torch.where(sat & ~P_, dist, inf)
         r_add = torch.empty_like(ar); r_add.scatter_(1, key_add.argsort(1), ar)
         r_rem = torch.empty_like(ar); r_rem.scatter_(1, key_rem.argsort(1), ar)
-        m = on(j)[None, None, :]
-        add = (r_add < k.clamp(min=0)[:, None, :]) & torch.isfinite(key_add) & m
-        rem = (r_rem < (-k).clamp(min=0)[:, None, :]) & torch.isfinite(key_rem) & m
+        add = (r_add < k.clamp(min=0)[:, None, :]) & torch.isfinite(key_add)
+        rem = (r_rem < (-k).clamp(min=0)[:, None, :]) & torch.isfinite(key_rem)
         v_in, v_out = (thr - delta, thr + delta) if below else (thr + delta, thr - delta)
         X.copy_(torch.where(add, torch.full_like(X, v_in), torch.where(rem, torch.full_like(X, v_out), X)))
     if log:
@@ -539,7 +535,7 @@ def _run_end_start(ind: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
 
 
 def repair_spells(tasmax: torch.Tensor, tasmin: torch.Tensor, tas: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor,
-                  tx90: torch.Tensor, tn10: torch.Tensor, targets: torch.Tensor, trust: torch.Tensor | None = None,
+                  tx90: torch.Tensor, tn10: torch.Tensor, targets: torch.Tensor,
                   cut: tuple[float, float] = (3.0, 4.0), delta: float = 0.05, dmax: float = 5.0, iters: int = 80,
                   w: int = 6, log: bool = False, u: float | None = None, K: int | None = None, iters2: int = 0):
     """v320 (13/12) : iters2 > 0 → seconde phase d'au plus iters2 itérations restreinte aux ANNÉES où il reste un écart après les `iters` premières
@@ -568,7 +564,6 @@ def repair_spells(tasmax: torch.Tensor, tasmin: torch.Tensor, tas: torch.Tensor,
             t_ = tgt.clamp(min=0)
             N = torch.where(t_ < w, small_spell_member(t_, u, K, w), torch.floor(t_ + u)).to(torch.int64)
         N = torch.minimum(N, ndays)
-        on = torch.ones(C, dtype=torch.bool, device=dev) if trust is None else trust[j] > 0
         if above:
             ext = torch.nan_to_num(X, nan=-1e9).max(1, keepdim=True).values
             prot = torch.zeros_like(valid).scatter(1, torch.nan_to_num(X, nan=-1e9).argmax(1, keepdim=True), True)
@@ -581,7 +576,7 @@ def repair_spells(tasmax: torch.Tensor, tasmin: torch.Tensor, tas: torch.Tensor,
                 ind = ((X > thr) if above else (X < thr)) & valid
                 r_end, r_start = _run_end_start(ind)
                 S = (ind & (r_end + r_start - 1 >= w)).sum(1)
-                e = torch.where(on[None, :], N - S, torch.zeros_like(S))
+                e = N - S
                 if e_first is None:
                     e_first = e.abs().float().mean().item()
                 tot = int(e.abs().sum().item())
@@ -625,7 +620,7 @@ def repair_spells(tasmax: torch.Tensor, tasmin: torch.Tensor, tas: torch.Tensor,
         if iters2 > 0:  # v320 : seconde phase sur les seules années encore en écart (sous-tenseurs, mêmes règles et mêmes contraintes)
             ind = ((X > thr) if above else (X < thr)) & valid
             r_end, r_start = _run_end_start(ind)
-            e = torch.where(on[None, :], N - (ind & (r_end + r_start - 1 >= w)).sum(1), torch.zeros_like(N))
+            e = N - (ind & (r_end + r_start - 1 >= w)).sum(1)
             ya = (e != 0).any(1).nonzero().flatten(); na2 = int(ya.numel())
             if na2 > 0:
                 Xs = X[ya].clone()
@@ -634,7 +629,7 @@ def repair_spells(tasmax: torch.Tensor, tasmin: torch.Tensor, tas: torch.Tensor,
         ind = ((X > thr) if above else (X < thr)) & valid
         r_end, r_start = _run_end_start(ind)
         S = (ind & (r_end + r_start - 1 >= w)).sum(1)
-        e = torch.where(on[None, :], N - S, torch.zeros_like(S))
+        e = N - S
         msgs.append(f"{'WSDI' if above else 'CSDI'} |écart| {e_first:.2f}→{e.abs().float().mean().item():.2f} j, exact {(e == 0).float().mean().item():.0%} ({it + 1} it" + (f" + {it2} it sur {na2} années" if iters2 > 0 else "") + ")")
     if log:
         print("    réparation vagues : " + " ; ".join(msgs), flush=True)

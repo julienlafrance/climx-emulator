@@ -26,7 +26,7 @@ ORIGINAL = """--base_interp --pr_repair --pr_refine 120 --t_opt --t_trust --tgt_
 --shift_hist 1980 --shift_hist_idx TXx,GSL --shift_hist_tab_idx TNn --shift_qh_hi 1.5 --shift_qh_ramp 0.45,0.75
 --tgt_shift_w SU:1,TR:1,WSDI:1,TXx:0.5,TNn:0.75,GSL:0.5,CSDI:0.5 --device cuda:0 --blocks 7:8:1"""
 # Switches of the original scripts for steps that the chain now always runs.
-NOW_ALWAYS_ON = "--shift_qdm_fit ll".split()
+NOW_ALWAYS_ON = "--shift_qdm_fit ll --t_trust --t_force FD,SU,ID,TR,TXx,TNn,WSDI,CSDI".split()
 PASSES = {
     "pass1": (gpu_full_c2, "--t_coh --spell_iters2 400 --tgt_delta_file results/v245_delta_final.npz"),
     "pass2": (

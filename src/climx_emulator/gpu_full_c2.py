@@ -50,13 +50,8 @@ def parse() -> argparse.Namespace:
     p.add_argument("--base_interp", action="store_true", help="base journalière interpolée entre milieux de mois (pas de marche)")
     p.add_argument("--t_opt", action="store_true",
                    help="optimise tasmax/tasmin prédits pour viser l'espérance de FD,SU,ID,TR,TXx,TNn,WSDI,CSDI (gpu_opt.optimise_temp)")
-    p.add_argument("--t_trust", action="store_true",
-                   help="temp_opt : n'optimise un indice dans une cellule que si sa cible bat le gabarit sur les années "
-                        "d'évaluation d'entraînement (carte de confiance, données d'entraînement seules)")
     p.add_argument("--save_train_idx", action="store_true",
                    help="sauvegarde les indices d'entraînement (n, 15, C), G et étiquettes scénario/année dans le bloc")
-    p.add_argument("--t_force", default="",
-                   help="indices température toujours optimisés (confiance forcée à 1), ex. WSDI,CSDI,TXx,TNn")
     p.add_argument("--tgt_fit", default="global", choices=["global", "ssp"],
                    help="années utilisées pour ajuster les cibles d'indices (quadratique en G) : toutes ou SSP seuls")
     p.add_argument("--t_repair", action="store_true", help="réparation discrète exacte FD/SU/ID/TR après temp_opt (gpu_opt.repair_t_counts)")
@@ -286,7 +281,6 @@ def main() -> None:
 
         kT8 = [GI.INDEX_ORDER.index(x) for x in GO.T_ORDER]
         sigT = torch.sqrt(s2.reshape(15, C)[kT8]).float()  # (8, C)
-        trustT = torch.ones((8, C), device=dev)
 
         GfitL = Gtr[fit_rows].to(torch.float64); YfitL = Y[fit_rows].reshape(int(fit_rows.sum()), -1).to(torch.float64)
         shiftT = None; qmix = None
@@ -469,28 +463,6 @@ def main() -> None:
             if blk == s0:
                 print(f"    mémoire état initial : |résidu commun| moyen 2015 " + " ".join(f"{n}={icT[0, j].abs().mean():.2f}" for j, n in enumerate(GO.T_ORDER)), flush=True)
 
-        def target_all(G_t):
-            """Cibles (ny, 15, C) : quadratique, ou mélange avec l'espérance Monte-Carlo sur les K meilleurs gabarits."""
-            q = GI.predict_quadratic(cY, G_t).reshape(len(G_t), 15, C).float()
-            q[:, kT8] = tgt_T(G_t)
-            return q
-
-        if args.t_trust:
-            # carte de confiance : sur les années d'évaluation d'entraînement, la cible quadratique bat-elle le gabarit retenu ?
-            accT = torch.zeros((15, C), device=dev, dtype=torch.float64); accG = torch.zeros_like(accT); cnt = torch.zeros_like(accT)
-            for s in scn:
-                e = ev[s]
-                nn_t = GI.cell_nnse(e["gt"], idx(recon(e["G"], sel, e["yi"], e["mo"], e["doy"]), e["yr"], e["doy"]))
-                nn_g = GI.cell_nnse(e["gt"], target_all(e["G"]))
-                ok = torch.isfinite(nn_t) & torch.isfinite(nn_g)
-                accT[ok] += nn_t[ok].to(torch.float64); accG[ok] += nn_g[ok].to(torch.float64); cnt[ok] += 1
-            better = (accG > accT + 0.02 * cnt) & (cnt > 0)
-            trustT = better[kT8].float()
-            for name in filter(None, args.t_force.split(",")):
-                trustT[GO.T_ORDER.index(name)] = 1.0
-            if blk == s0:
-                print("    confiance cibles T (part de cellules) : " + " ".join(f"{n}={trustT[j].mean():.0%}" for j, n in enumerate(GO.T_ORDER)), flush=True)
-
         NSK = None; NS_SEL = set(filter(None, args.ns_idx.split(","))); LAST_TGT = {}
         if args.ns_skew > 0:
             # v114 : moments conditionnels (au G cible) des résidus in-sample ; LL h=tgt_local sur les années SSP (T, GSL), quadratique toutes années (pluie)
@@ -558,7 +530,7 @@ def main() -> None:
             if args.t_opt and stage != "disc":
                 xs["tas"], xs["tasmax"], xs["tasmin"] = GO.optimise_temp(
                     xs["tas"], xs["tasmax"], xs["tasmin"], yi, dy, thr["tx90"], thr["tn10"], tgT, sigT,
-                    steps=args.t_steps, lam=args.t_lam, log=(blk == s0), trust=trustT)
+                    steps=args.t_steps, lam=args.t_lam, log=(blk == s0))
             if stage == "cont":
                 if args.pr_repair:
                     xs["pr"] = GO.optimise_pr(xs["pr"], yi, dy, thr["pr95"], tg, sigP, 
@@ -566,13 +538,13 @@ def main() -> None:
                 return xs
             if args.t_repair:
                 sf4 = None if satF is None else satF[[GI.INDEX_ORDER.index(x) for x in ("FD", "SU", "ID", "TR")]]
-                xs["tasmax"], xs["tasmin"] = GO.repair_t_counts(xs["tasmax"], xs["tasmin"], yi, dy, tgT, trust=trustT,
+                xs["tasmax"], xs["tasmin"] = GO.repair_t_counts(xs["tasmax"], xs["tasmin"], yi, dy, tgT,
                                                                 extremes=args.t_rep_ext, log=(blk == s0 and u is None), sat_freq=sf4,
                                                                 p_sat=args.sat_freq, u=u, coh=cposF, K=args.dither if args.dither > 1 else None, coh2=args.t_coh2)
             if args.spell_repair:
                 cw, cc = (float(v) for v in args.spell_cut.split(","))
                 xs["tasmax"], xs["tasmin"] = GO.repair_spells(xs["tasmax"], xs["tasmin"], xs["tas"], yi, dy, thr["tx90"], thr["tn10"], tgT,
-                                                              trust=trustT, cut=(cw, cc), dmax=args.spell_dmax, log=(blk == s0 and (u is None or u < 0.1)), u=u,
+                                                              cut=(cw, cc), dmax=args.spell_dmax, log=(blk == s0 and (u is None or u < 0.1)), u=u,
                                                               K=args.dither if (args.dither > 1 and args.spell_K) else None, iters2=args.spell_iters2)
             if args.gsl_repair:
                 iG = GI.INDEX_ORDER.index("GSL")
