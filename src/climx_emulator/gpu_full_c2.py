@@ -108,9 +108,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--shift_qh_ramp", default="0.45,0.75", help="v220 : rampe de la fenêtre adaptative, en K au-dessus du G minimal des donneurs SSP")
     p.add_argument("--shift_hd", type=float, default=0.0, help="poids des donneurs ∝ exp(−(G_y−G*)²/2hd²) (0 = égaux)")
     p.add_argument("--shift_qdm_fit", default="lin", choices=["lin", "ll", "quad"], help="lissage en G des quantiles mensuels de --shift_qdm_idx (v142 : ll = barycentre W2 local, h = --shift_qh)")
-    p.add_argument("--ns_mc", type=int, default=0, help="v252 : nombre de mondes simulés pour le dosage optimal α* de la tendance des cibles T APRÈS la correction NS (0 = non)")
-    p.add_argument("--ns_mc_kappa", type=float, default=0.7, help="v252 : rapport bruit d'estimation des cibles de la chaîne / bruit d'une LL simple")
-    p.add_argument("--ns_mc_idx", default="FD,SU,ID,TR,TXx,TNn,WSDI,CSDI", help="v252 : indices T concernés")
     p.add_argument("--shift_qlev", type=int, default=0, help="v247 : degré max (Legendre en Φ⁻¹(p)) du changement de quantiles entre niveaux, 0 = non")
     p.add_argument("--shift_qmon", type=int, default=0, help="v247 : nombre d'harmoniques du changement de quantiles entre mois, 0 = non")
     p.add_argument("--shift_qh", type=float, default=0.65, help="bande passante LL (K) des quantiles lissés (--shift_qdm_fit ll, --shift_pr_kant)")
@@ -703,30 +700,6 @@ def main() -> None:
             if lo is not None: out = torch.maximum(out, lo)
             if hi is not None: out = torch.minimum(out, hi)
             return out
-        NSMC = {}
-        def ns_mc_alpha(tg0, G_t):
-            """v252 (30/11) : α* (1, 8, C) = argmax, sur --ns_mc mondes simulés depuis les années d'entraînement (résidus LL tirés à G voisin, bornes), de E[nNSE exact] de
-            m + α·(ŷ − m), ŷ = cible simulée (cible + κ·erreur d'estimation LL simulée) passée par la correction NS ; égalité → α = 1."""
-            gq = G_t.to(torch.float64); gf = GfitL
-            dG = gf[None, :] - gq[:, None]; w_ = torch.exp(-0.5 * (dG / hT_) ** 2); S0, S1, S2 = w_.sum(1, keepdim=True), (w_ * dG).sum(1, keepdim=True), (w_ * dG ** 2).sum(1, keepdim=True)
-            Wq = (w_ * (S2 - dG * S1) / (S0 * S2 - S1 ** 2).clamp(min=1e-12)).float()
-            r = Y[fit_rows][:, kT8].float() - ll_pred(gf, hT_)[:, kT8]
-            pf = torch.softmax(-0.5 * ((gf[:, None] - gf[None, :]) / hT_) ** 2, 1).float(); ph = torch.softmax(-0.5 * ((gq[:, None] - gf[None, :]) / hT_) ** 2, 1).float()
-            gen = torch.Generator(device=dev).manual_seed(1000 + int(blk)); AL = torch.tensor([0.0, 0.25, 0.5, 0.75, 1.0, 1.25], device=dev)
-            acc = torch.zeros((len(AL),) + tuple(tg0.shape[1:]), device=dev); cnt = torch.zeros(tuple(tg0.shape[1:]), device=dev)
-            for _b in range(args.ns_mc):
-                e = torch.einsum("tn,nkc->tkc", Wq, r[torch.multinomial(pf, 1, generator=gen)[:, 0]]) * args.ns_mc_kappa
-                tr = torch.minimum(torch.maximum(tg0 + r[torch.multinomial(ph, 1, generator=gen)[:, 0]], loT_), hiT_)
-                ys = ns_fix(torch.minimum(torch.maximum(tg0 + e, loT_), hiT_), NSK["T"][0], NSK["T"][1], GO.T_ORDER, loT_, hiT_); m = ys.mean(0, keepdim=True)
-                var = tr.var(0, unbiased=False); ok = var > 1e-6
-                for ia in range(len(AL)):
-                    r2 = 1 - ((tr - (m + AL[ia] * (ys - m))) ** 2).mean(0) / var.clamp(min=1e-6); acc[ia] += torch.where(ok, r2 / (2 - r2), torch.zeros_like(r2))
-                cnt += ok.float()
-            acc[4] += 1e-6 * args.ns_mc
-            A = AL[acc.argmax(0)]; A = torch.where(cnt > 0, A, torch.ones_like(A))
-            sel_ = torch.tensor([n_ in args.ns_mc_idx.split(",") for n_ in GO.T_ORDER], device=dev)[:, None]; A = torch.where(sel_, A, torch.ones_like(A))
-            print("    dosage par simulation (v252) κ=" + str(args.ns_mc_kappa) + " : α* moyen " + " ".join(f"{n_}={float(A[j].mean()):.2f}" for j, n_ in enumerate(GO.T_ORDER)), flush=True)
-            return A[None]
         loT_ = torch.tensor([0.0 if n_ not in ("TXx", "TNn") else -1e9 for n_ in GO.T_ORDER], device=dev)[None, :, None]; hiT_ = torch.tensor([365.0 if n_ not in ("TXx", "TNn") else 1e9 for n_ in GO.T_ORDER], device=dev)[None, :, None]
         hiP_ = torch.tensor([365.0 if n_ in ("CDD", "CWD", "R10mm") else 1e9 for n_ in GO.PR_ORDER], device=dev)[None, :, None]
         prS_blk = None
@@ -766,11 +739,7 @@ def main() -> None:
             if TGDT_blk is not None and len(G_t) == 86:  # v218 : écart des cibles température (années cibles), avant la correction NS, bornes des comptages
                 tgT = torch.minimum(torch.maximum(tgT + TGDT_blk, loT_), hiT_)
             if NSK is not None and len(G_t) == 86:  # v114 : correction de Nash-Sutcliffe des cibles T et pluie des années cibles
-                tgT0_ = tgT
                 tgT = ns_fix(tgT, NSK["T"][0], NSK["T"][1], GO.T_ORDER, loT_, hiT_); tg = ns_fix(tg, NSK["P"][0], NSK["P"][1], GO.PR_ORDER, torch.zeros((), device=dev), hiP_)
-                if args.ns_mc > 0:  # v252 : dosage optimal de la tendance par simulation, calculé une fois par bloc
-                    if "A" not in NSMC: NSMC["A"] = ns_mc_alpha(tgT0_, G_t)
-                    mT_ = tgT.mean(0, keepdim=True); tgT = torch.minimum(torch.maximum(mT_ + NSMC["A"] * (tgT - mT_), loT_), hiT_)
             if len(G_t) == 86 and stage != "disc": LAST_TGT["T"] = tgT.detach(); LAST_TGT["P"] = tg.detach()  # cibles finales (contrôle sortie vs cible en CV)
             xs = dict(xs) if cont is None else dict(cont)
             pr0 = xs["pr"]
