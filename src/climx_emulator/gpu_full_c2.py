@@ -22,7 +22,6 @@ import torch
 from climx_emulator.config import ROOT, raw_file
 from climx_emulator import gpu_idx as GI
 from climx_emulator import gpu_opt_c2 as GO  # v312 : copie d'essai avec tramage cohérent (option --t_coh)
-from climx_emulator import gpu_qdm as QD
 
 NP = ROOT / "data/full_np"
 K_RANK, EVAL_STRIDE = 12, 6
@@ -69,9 +68,6 @@ def parse() -> argparse.Namespace:
                    help="indices température toujours optimisés (confiance forcée à 1), ex. WSDI,CSDI,TXx,TNn")
     p.add_argument("--tgt_fit", default="global", choices=["global", "ssp"],
                    help="années utilisées pour ajuster les cibles d'indices (quadratique en G) : toutes ou SSP seuls")
-    p.add_argument("--qdm", action="store_true",
-                   help="reconstruction par pattern scaling de quantiles + quantile-delta mapping du gabarit (gpu_qdm), "
-                        "à la place du décalage de moyenne mensuelle")
     p.add_argument("--trust_offset", type=int, default=-1,
                    help="carte de confiance évaluée sur des années d'entraînement DIFFÉRENTES de celles de la sélection du gabarit "
                         "(phase 0..5 du pas 6 ; −1 = mêmes années, biais de sélection en faveur du gabarit)")
@@ -273,33 +269,7 @@ def main() -> None:
         off = np.cumsum([0] + [len(YRS[s]) for s in scn])
         tmpl = {v: torch.cat([GI.templates(X[s][v], M[v][off[i]:off[i + 1]], YI[s], MO[s], DOY[s], len(YRS[s]), v == "pr",
                                            interp=args.base_interp) for i, s in enumerate(scn)], 0) for v in GI.VARS}
-        if args.qdm:
-            # quantiles mensuels (17 niveaux) des années d'entraînement, linéaires en G ; QDM du gabarit vers la cible
-            qa, qb, Mtr = {}, {}, {}
-            for v in GI.VARS:
-                Qs = torch.cat([QD.monthly_quantiles(X[s][v], YI[s], MO[s], DOY[s], len(YRS[s])) for s in scn], 0)
-                qa[v], qb[v] = QD.fit_linear_G(Gtr, Qs)
-                del Qs
-                Mtr[v] = M[v]  # moyennes mensuelles des années d'entraînement (pour reconstituer les jours bruts du gabarit)
-            mo_of_doy = torch.repeat_interleave(torch.arange(12, device=dev), GI._MONTH_LEN.to(dev).to(torch.long))
-
-            def recon(G_t, sel, yi, mo, dy):
-                out = {}
-                for v in GI.VARS:
-                    tp = tmpl[v][sel[v], :, torch.arange(C, device=dev)].T  # (365, C) anomalies ou ratios
-                    My = Mtr[v][sel[v], :, torch.arange(C, device=dev)].T  # (12, C) moyennes mensuelles du gabarit
-                    raw = tp * My[mo_of_doy] if v == "pr" else tp + My[mo_of_doy]  # (365, C) jours bruts du gabarit
-                    x = raw[dy]  # (T, C) alignés sur l'axe cible
-                    Gsrc = Gtr[sel[v]]  # (C,) G de l'année gabarit de chaque cellule
-                    # quantiles source par cellule : a + b·G_src(c), (12, L, C)
-                    Qsrc = torch.cummax(qa[v] + qb[v] * Gsrc[None, None, :].float(), dim=1).values  # (12, L, C)
-                    Qtgt = QD.quantiles_at(qa[v], qb[v], G_t)  # (nt, 12, L, C)
-                    out[v] = QD.map_sequence(x, mo, dy, Qsrc[mo], Qtgt[yi, mo], mult=(v == "pr"))
-                    if v == "pr":
-                        out[v] = out[v].clamp(min=0)
-                return out
-        else:
-            recon = lambda G_t, sel, yi, mo, dy: GI.reconstruct(coef, G_t, tmpl, sel, yi, mo, dy, interp=args.base_interp)  # noqa: E731
+        recon = lambda G_t, sel, yi, mo, dy: GI.reconstruct(coef, G_t, tmpl, sel, yi, mo, dy, interp=args.base_interp)  # noqa: E731
         # --- candidats : z² des résidus du fit quadratique des indices
         n = Y.shape[0]
         fit_rows = torch.ones(n, dtype=torch.bool, device=dev)
