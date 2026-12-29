@@ -25,7 +25,7 @@ dependencies = [
 tabicl = ["tabicl==2.2.0"]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["matplotlib>=3.9", "pytest>=8", "ruff>=0.6"]
 
 [build-system]
 requires = ["hatchling"]

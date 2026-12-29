@@ -118,6 +118,7 @@ def main(root: Path, options: list[str]) -> None:
         "official_score": scores,
         "without_calendar_cells": strict,
     }
+    np.savez(root / "results/lite_ssp370.npz", years=np.arange(2015, 2101), lat=lat, lon=lon, truth=truth, **candidates)
     (root / "results/lite_ssp370.json").write_text(json.dumps(report, indent=1) + "\n")
 
 

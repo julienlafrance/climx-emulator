@@ -30,6 +30,11 @@ def main(root: Path) -> int:
     for r in rows:
         line = f"{r['index']:8}{r['values']:8d}{r['varying cells']:15d}{r['max gap']:12.2e}{r['ties']:6d}"
         print(f"{line}{r['unexplained']:13d}{'' if r['ok'] else '   FAIL'}")
+    table = ["| Index | Values compared | Largest gap | Differ because of a tie | Unexplained |", "|---|---|---|---|---|"]
+    table += [f"| {r['index']} | {r['values']} | {r['max gap']:.2g} | {r['ties']} | {r['unexplained']} |" for r in rows]
+    (root / "results").mkdir(exist_ok=True)
+    (root / "results/lite_indices.md").write_text("\n".join(table) + "\n")
+
     print(f"\ntolerance {C.TOLERANCE:.1e} relative to max(1, |value|)")
     print("ties: values that differ because a day is exactly on a threshold (see climx_emulator/check_indices.py)")
     print("RESULT:", "same indices as the official code" if passed else "DIFFERENT from the official code")
