@@ -74,9 +74,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--qdm", action="store_true",
                    help="reconstruction par pattern scaling de quantiles + quantile-delta mapping du gabarit (gpu_qdm), "
                         "à la place du décalage de moyenne mensuelle")
-    p.add_argument("--ens", type=int, default=1,
-                   help="ensemble : K meilleurs gabarits par cellule (classement métrique), chacun passé par les options "
-                        "d'optimisation, indices MOYENNÉS sur les K membres (sous réserve des règles ; 1 = série unique)")
     p.add_argument("--trust_offset", type=int, default=-1,
                    help="carte de confiance évaluée sur des années d'entraînement DIFFÉRENTES de celles de la sélection du gabarit "
                         "(phase 0..5 du pas 6 ; −1 = mêmes années, biais de sélection en faveur du gabarit)")
@@ -376,9 +373,6 @@ def main() -> None:
                 score[g][r] = nn_mean[ks].sum(0)
         best = {g: score[g].argmax(0) for g in groups}
         sel = to_var({g: cand[g][best[g], ar] for g in groups})
-        # membres d'ensemble : rangs classés par score métrique (par cellule), du meilleur au K-ième
-        order = {g: torch.argsort(score[g], 0, descending=True) for g in groups}  # (k, C)
-        members = [to_var({g: cand[g][order[g][m], ar] for g in groups}) for m in range(min(args.ens, args.k))]
         selT, selP = sel["tasmax"], sel["pr"]  # sauvegarde (per_var : selT = gabarit de tasmax)
         score = {"T": score.get("T", score.get("tasmax")), "P": score["P" if "P" in score else "pr"]}
         kP = [GI.INDEX_ORDER.index(x) for x in GO.PR_ORDER]
@@ -761,19 +755,10 @@ def main() -> None:
                         save_member(save_prefix, m, xm, (a, b))
                     acc = p_m if acc is None else acc + p_m
                 return acc / args.dither
-            if args.ens <= 1:
-                xm = untie(maybe_opt(recon(G_t, sel, yi, mo, dy), G_t, yi, dy, mo, yr), dy)
-                if save_prefix is not None:
-                    save_member(save_prefix, 0, xm, (a, b))
-                return idx(xm, yr, dy)
-            acc = None
-            for m, m_sel in enumerate(members):
-                xm = untie(maybe_opt(recon(G_t, m_sel, yi, mo, dy), G_t, yi, dy), dy)
-                if save_prefix is not None:
-                    save_member(save_prefix, m, xm, (a, b))
-                p_m = idx(xm, yr, dy)
-                acc = p_m if acc is None else acc + p_m
-            return acc / len(members)
+            xm = untie(maybe_opt(recon(G_t, sel, yi, mo, dy), G_t, yi, dy, mo, yr), dy)
+            if save_prefix is not None:
+                save_member(save_prefix, 0, xm, (a, b))
+            return idx(xm, yr, dy)
 
         extra = {}
         if args.holdout:
