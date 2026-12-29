@@ -251,16 +251,14 @@ def repair_r10(P: torch.Tensor, target: torch.Tensor, u: float | None = None, de
     return torch.where(add, torch.full_like(P, 10.0 + delta), torch.where(rem, torch.full_like(P, 10.0 - delta), P))
 
 
-def repair_pr_disc(pr: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, targets: torch.Tensor, u: float,
-                   r10: bool = True) -> torch.Tensor:
+def repair_pr_disc(pr: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, targets: torch.Tensor, u: float) -> torch.Tensor:
     """Passe discrète TRAMÉE par membre, après la série de pluie commune (réparation + intensités) : CDD/CWD (repair_runs) puis
     R10mm (repair_r10) vers ⌊cible+u⌋ → la moyenne des membres vaut la cible. pr (T, C) kg m-2 s-1 ; targets (ny, 6, C) PR_ORDER."""
     ny = int(year_idx.max().item()) + 1
     P = to_years((pr * MM_DAY).clamp(min=0), year_idx, doy, ny, 0.0)
     t = targets.clamp(min=0)
     P = repair_runs(P, torch.floor(t[:, 1] + u), torch.floor(t[:, 2] + u))
-    if r10:
-        P = repair_r10(P, t[:, 5], u=u)
+    P = repair_r10(P, t[:, 5], u=u)
     return P[year_idx, doy] / MM_DAY
 
 
@@ -368,26 +366,6 @@ def repair_t_counts(tasmax: torch.Tensor, tasmin: torch.Tensor, year_idx: torch.
     return TX[year_idx, doy], TN[year_idx, doy]
 
 
-def exact_extremes(tasmax: torch.Tensor, tasmin: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor,
-                   targets: torch.Tensor, trust: torch.Tensor | None = None):
-    """v181 (09/11) : TXx/TNn EXACTS en fin de membre (écrêtage puis pose de l'extrême, comme l'option extremes de repair_t_counts) ;
-    repair_spells, appelé après repair_t_counts, déplace les extrêmes (v178d : perte −24/−12 TXx, −19/−12 TNn, 3 % des (année, case)).
-    targets (ny, 8, C) dans T_ORDER ; trust (8, C) : 0 = indice non réparé dans la cellule."""
-    ny = int(year_idx.max().item()) + 1
-    TX = to_years(tasmax, year_idx, doy, ny, float("nan")); TN = to_years(tasmin, year_idx, doy, ny, float("nan"))
-    valid = ~torch.isnan(TX); C = TX.shape[2]
-    on = (lambda j: torch.ones(C, dtype=torch.bool, device=TX.device)) if trust is None else (lambda j: trust[j] > 0)
-    for X, j, kind in ((TX, 4, "max"), (TN, 5, "min")):
-        t = targets[:, j][:, None, :].to(X.dtype); m = on(j)[None, None, :]
-        if kind == "max":
-            Y = torch.where(valid, torch.minimum(X, t), X); arg = torch.nan_to_num(Y, nan=-1e9).argmax(1, keepdim=True)
-        else:
-            Y = torch.where(valid, torch.maximum(X, t), X); arg = torch.nan_to_num(Y, nan=1e9).argmin(1, keepdim=True)
-        Y = Y.scatter(1, arg, t)
-        X.copy_(torch.where(m, Y, X))
-    return TX[year_idx, doy], TN[year_idx, doy]
-
-
 def repair_gsl(tas: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, target: torch.Tensor,
                dmax: float = 5.0, delta: float = 0.05, mid: int = 181, thr: float = 278.15, w: int = 6, log: bool = False,
                snap: float = 5.0, sat_freq: torch.Tensor | None = None, p_sat: float = 0.9, u: float | None = None):
@@ -465,8 +443,7 @@ def small_spell_member(t: torch.Tensor, u: float, K: int | None, w: int) -> torc
 
 def repair_gsl_build(tas: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, target: torch.Tensor,
                      dmax: float = 8.0, delta: float = 0.05, mid: int = 181, thr: float = 278.15, w: int = 6, log: bool = False,
-                     snap: float = 5.0, sat_freq: torch.Tensor | None = None, p_sat: float = 0.9, u: float | None = None,
-                     tasmin: torch.Tensor | None = None, tasmax: torch.Tensor | None = None, K: int | None = None) -> torch.Tensor:
+                     snap: float = 5.0, sat_freq: torch.Tensor | None = None, p_sat: float = 0.9, u: float | None = None, K: int | None = None) -> torch.Tensor:
     """Construction EXACTE de GSL par (année, cellule), appliquée après repair_gsl aux cas non exacts (tas n'entre que dans GSL).
     GSL = e − s : s = début de la 1re vague chaude (w jours > thr) finissant au plus tard à mid+w−2 ; e = début de la 1re vague
     froide (w jours ≤ thr) commençant ≥ mid, ou e = n (aucune). Valeurs réalisables : 0 ou w..n → cible < w : 0 ou w (tramage :
@@ -499,10 +476,6 @@ def repair_gsl_build(tas: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tenso
             n_ok += C; continue
         warm = X > thr
         cw = (up - X).clamp(min=0); cc = (X - dn).clamp(min=0)  # coût de forcer chaud / froid
-        if tasmax is not None:
-            TX = tasmax[m]; cw = torch.where((X >= up) | (TX >= up), cw, torch.full_like(cw, BIG))
-        if tasmin is not None:
-            TN = tasmin[m]; cc = torch.where((X <= dn) | (TN <= dn), cc, torch.full_like(cc, BIG))
         # fenêtres de w jours : somme et max glissants (indices d ≤ n−w), BIG au-delà
         def win(c):
             S = torch.full_like(c, BIG); M = torch.full_like(c, BIG)
@@ -685,8 +658,7 @@ def _r5(P: torch.Tensor) -> torch.Tensor:
 
 
 def exact_pr(pr: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, thr95: torch.Tensor, targets: torch.Tensor,
-             rounds: int = 2, iters: int = 18, delta: float = 1e-3, revert_tol: float = 0.03, log: bool = False,
-             sig: torch.Tensor | None = None, best: bool = False) -> torch.Tensor:
+             rounds: int = 2, iters: int = 18, delta: float = 1e-3, revert_tol: float = 0.03, log: bool = False) -> torch.Tensor:
     """Passe EXACTE finale (par membre, après repair_pr_disc) : Rx5day, R95p, SDII atteignent leurs cibles par mise à l'échelle des
     jours HUMIDES de trois ensembles disjoints (fenêtre Rx5day : b ; jours > seuil hors fenêtre : c ; autres : a), bornes par jour
     figeant sec/humide (CDD, CWD), le côté 10 mm (R10mm) et le côté du seuil R95p ; bissections Rx5day → R95p → SDII.
@@ -756,13 +728,6 @@ def exact_pr(pr: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, thr95:
         if log:
             print(f"    pluie exacte {nm}: {(rel_ <= 1e-3).float().mean():.1%} des (année, cellule) à 1e-3 ; |écart|/cible médian {((v - t).abs() / t.clamp(min=1e-6)).median():.2e}", flush=True)
     if revert_tol > 0:
-        if best and sig is not None:  # v321 (13/12) : pas de repli si la passe exacte est, au total, plus proche des trois cibles que le champ d'origine
-            def err(vals):            # (écarts normalisés par la σ résiduelle d'entraînement de chaque indice, planchers 0,5 mm / 1 mm / 0,1 mm/j)
-                return sum(((v_ - t_) / s_.float().clamp(min=fl_)[None]) ** 2 for v_, t_, s_, fl_ in zip(vals, (t_rx, t_r95, t_sdii), (sig[0], sig[3], sig[4]), (0.5, 1.0, 0.1)))
-            keep = err((f_rx5(P), f_r95(P), f_sdii(P))) < err(cur)
-            if log:
-                print(f"    pluie exacte (v321) : {bad.float().mean():.1%} des (année, cellule) manquent une cible à plus de {revert_tol:.0%} ; dont plus proches des cibles que le champ d'origine (gardées) : {(bad & keep).float().sum() / bad.float().sum().clamp(min=1):.1%}", flush=True)
-            bad = bad & ~keep
         P = torch.where(bad[:, None, :], P0, P)
         if log:
             print(f"    pluie exacte : repli au champ d'origine pour {bad.float().mean():.1%} des (année, cellule) (cible manquée à plus de {revert_tol:.0%})", flush=True)

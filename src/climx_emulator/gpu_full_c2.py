@@ -46,8 +46,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--pr_repair", action="store_true", help="réparation discrète CDD/CWD (gpu_opt.repair_runs) après --pr_opt")
     p.add_argument("--pr_refine", type=int, default=0, help="pas de la passe finale d'intensités des jours humides après réparation")
     p.add_argument("--pr_exact", type=int, default=0, help="tours de la passe EXACTE finale par membre (Rx5day, R95p, SDII sur les cibles ; v91) ; 0 = inactif")
-    p.add_argument("--t_ext_final", action="store_true", help="v181 (09/11) : TXx/TNn exacts en fin de membre, après les réparations de séries (v178d)")
-    p.add_argument("--phys_fix", action="store_true", help="v181 (09/11) : en fin de membre, tasmin ≤ tasmax (échange) puis tasmin ≤ tas ≤ tasmax (écrêtage) (v180)")
     p.add_argument("--pr_exact_iters", type=int, default=18, help="itérations de bissection par facteur de la passe exacte")
     p.add_argument("--pr_exact_tol", type=float, default=0.03, help="passe exacte : repli au champ d'origine si une cible reste à plus de cette fraction (v93) ; 0 = jamais")
     p.add_argument("--base_interp", action="store_true", help="base journalière interpolée entre milieux de mois (pas de marche)")
@@ -69,10 +67,7 @@ def parse() -> argparse.Namespace:
     p.add_argument("--gsl_repair", action="store_true", help="réparation discrète exacte de GSL sur tas (cible quadratique SSP)")
     p.add_argument("--gsl_build", action="store_true", help="après --gsl_repair : construction exacte de GSL (début/fin de coût minimal) sur les cas non exacts")
     p.add_argument("--gsl_build_dmax", type=float, default=8.0)
-    p.add_argument("--gsl_bounds", action="store_true", help="construction GSL sous contrainte tasmin ≤ tas ≤ tasmax")
-    p.add_argument("--gsl_local", action="store_true", help="cible GSL par régression locale linéaire (--tgt_local) au lieu de la quadratique")
     p.add_argument("--pr_dither", action="store_true", help="avec --dither : passe discrète tramée de la pluie par membre (CDD/CWD, R10mm exacts vers ⌊cible+u⌋)")
-    p.add_argument("--pr_dither_no_r10", action="store_true")
     p.add_argument("--spell_K", action="store_true", help="tramage fin des petites cibles WSDI/CSDI (longueurs de vague réparties sur les membres)")
     p.add_argument("--tgt_shift", type=float, default=0.0, help="poids de la cible « ensemble décalé » (gpu_shift) mélangée aux cibles T et GSL")
     p.add_argument("--shift_grid", type=int, default=25)
@@ -102,12 +97,10 @@ def parse() -> argparse.Namespace:
     p.add_argument("--spell_repair", action="store_true", help="réparation discrète exacte WSDI/CSDI (gpu_opt.repair_spells) après --t_repair")
     p.add_argument("--spell_dmax", type=float, default=20.0)
     p.add_argument("--t_coh2", action="store_true", help="v329 : conflit TR/TNn (cible TNn par membre pour les membres sans nuit à 20 °C ou moins ; comptages inchangés)")
-    p.add_argument("--pr_exact_best", action="store_true", help="v321 : passe exacte de pluie gardée (pas de repli) quand elle est plus proche des trois cibles que le champ d'origine")
     p.add_argument("--spell_iters2", type=int, default=0, help="v320 : itérations supplémentaires de la réparation des vagues, restreintes aux années encore en écart")
     p.add_argument("--spell_cut", default="3,4", help="seuils de cible sous lesquels WSDI,CSDI valent 0")
     p.add_argument("--ns_skew", type=float, default=0.0, help="correction analytique de Nash-Sutcliffe des cibles des années cibles (v114) : ŷ = m − λ·κ3/D̃, κ3 = 3e moment conditionnel (au G cible) des résidus in-sample (LL h=tgt_local sur les années SSP pour T/GSL, quadratique toutes années pour la pluie), D̃ = Σ(m−m̄)² + Σσ² ; CV : λ = 1 → +1e-3")
     p.add_argument("--ns_shrink_lam", type=float, default=0.0, help="λ2 du terme de rétrécissement 2(m−m̄)σ²/D̃ (0 = absent ; CV v114b : λ1 = 2, λ2 = 0,5)")
-    p.add_argument("--ns_shrink", action="store_true", help="ajoute le terme de rétrécissement 2(m−m̄)σ²/D̃ (mixte en CV)")
     p.add_argument("--ns_idx", default="FD,SU,ID,TR,GSL,TXx,TNn,WSDI,CSDI,Rx5day,CDD,CWD,R95p,SDII,R10mm", help="indices corrigés par --ns_skew")
     p.add_argument("--t_coh", action="store_true", help="v312 : tramage cohérent FD/TNn et SU/TXx (gpu_opt_coh.repair_t_counts)")
     p.add_argument("--ic_mem", type=float, default=0.0,
@@ -426,8 +419,6 @@ def main() -> None:
             iG0 = GI.INDEX_ORDER.index("GSL")
             if iG0 in STK:
                 return stack_k(G_t, iG0)
-            if args.gsl_local and args.tgt_local > 0:
-                return ll_pred(G_t, args.tgt_local)[:, iG0]
             return GI.predict_quadratic(cYT, G_t).reshape(len(G_t), 15, C)[:, iG0].float()
 
         SHIFT_IDX = set(filter(None, args.tgt_shift_idx.split(","))) or set(GO.T_ORDER) | {"GSL"}
@@ -520,13 +511,13 @@ def main() -> None:
             S2T_, K3T_ = _mom(GfitL, RT_, hT_); S2P_, K3P_ = _mom(Gtr.to(torch.float64), RP_, hT_); iG_ns = GI.INDEX_ORDER.index("GSL")
             NSK = dict(T=(S2T_[:, kT8].float(), K3T_[:, kT8].float()), G=(S2T_[:, iG_ns:iG_ns + 1].float(), K3T_[:, iG_ns:iG_ns + 1].float()), P=(S2P_[:, kP].float(), K3P_[:, kP].float()))
             if blk == s0:
-                print(f"    correction NS (v114) λ={args.ns_skew}{' + rétrécissement' if args.ns_shrink else ''} sur {sorted(NS_SEL)} ; |κ3|/σ³ médian : " + " ".join(f"{n_}={float((K3T_[:, k_].abs() / S2T_[:, k_].clamp(min=1e-9) ** 1.5).median()):.2f}" for n_, k_ in zip(GO.T_ORDER, kT8)) + f" GSL={float((K3T_[:, iG_ns].abs() / S2T_[:, iG_ns].clamp(min=1e-9) ** 1.5).median()):.2f}", flush=True)
+                print(f"    correction NS (v114) λ={args.ns_skew} sur {sorted(NS_SEL)} ; |κ3|/σ³ médian : " + " ".join(f"{n_}={float((K3T_[:, k_].abs() / S2T_[:, k_].clamp(min=1e-9) ** 1.5).median()):.2f}" for n_, k_ in zip(GO.T_ORDER, kT8)) + f" GSL={float((K3T_[:, iG_ns].abs() / S2T_[:, iG_ns].clamp(min=1e-9) ** 1.5).median()):.2f}", flush=True)
             del RT_, RP_
         def ns_fix(tgt, S2_, K3_, names, lo=None, hi=None):
             """tgt (86, k, C) → ŷ = tgt − λ (2(tgt−t̄)S2 [si ns_shrink] + K3)/D̃ pour les indices sélectionnés, borné à [lo, hi]."""
             sel_ = torch.tensor([float(n_ in NS_SEL) for n_ in names], device=dev)[None, :, None]
             tb = tgt.mean(0, keepdim=True); Dt = ((tgt - tb) ** 2).sum(0, keepdim=True) + S2_.sum(0, keepdim=True); ok_ = (Dt > 1e-6).float(); Dt = torch.where(Dt > 1e-6, Dt, torch.ones_like(Dt))
-            l2_ = args.ns_shrink_lam if args.ns_shrink_lam > 0 else (args.ns_skew if args.ns_shrink else 0.0)
+            l2_ = args.ns_shrink_lam
             corr = ((2 * (tgt - tb) * S2_) * (l2_ / args.ns_skew) if l2_ > 0 else 0.0) + K3_
             out = tgt - args.ns_skew * sel_ * ok_ * corr / Dt
             if lo is not None: out = torch.maximum(out, lo)
@@ -602,17 +593,11 @@ def main() -> None:
                                           sat_freq=None if satF is None else satF[iG], p_sat=args.sat_freq, u=u)
                 if args.gsl_build:
                     xs["tas"] = GO.repair_gsl_build(xs["tas"], yi, dy, tgG, dmax=args.gsl_build_dmax, log=(blk == s0 and (u is None or u < 0.1)),
-                                                    sat_freq=None if satF is None else satF[iG], p_sat=args.sat_freq, u=u, K=args.dither if args.dither > 1 else None,
-                                                    tasmin=xs["tasmin"] if args.gsl_bounds else None, tasmax=xs["tasmax"] if args.gsl_bounds else None)
-            if args.t_ext_final:  # v181 : TXx/TNn exacts après repair_spells (qui déplace les extrêmes)
-                xs["tasmax"], xs["tasmin"] = GO.exact_extremes(xs["tasmax"], xs["tasmin"], yi, dy, tgT, trust=trustT)
-            if args.phys_fix:  # v181 : cohérence physique des champs journaliers (v180 : violations 5e-5 à 1e-3 des jours)
-                tx_, tn_ = torch.maximum(xs["tasmax"], xs["tasmin"]), torch.minimum(xs["tasmax"], xs["tasmin"])
-                xs["tasmax"], xs["tasmin"], xs["tas"] = tx_, tn_, torch.minimum(torch.maximum(xs["tas"], tn_), tx_)
+                                                    sat_freq=None if satF is None else satF[iG], p_sat=args.sat_freq, u=u, K=args.dither if args.dither > 1 else None)
             if stage == "disc" and args.pr_dither and u is not None and args.pr_repair:
-                xs["pr"] = GO.repair_pr_disc(xs["pr"], yi, dy, tg, u, r10=not args.pr_dither_no_r10)
+                xs["pr"] = GO.repair_pr_disc(xs["pr"], yi, dy, tg, u)
                 if args.pr_exact > 0:
-                    xs["pr"] = GO.exact_pr(xs["pr"], yi, dy, thr["pr95"], tg, rounds=args.pr_exact, iters=args.pr_exact_iters, revert_tol=args.pr_exact_tol, log=(blk == s0 and u < 0.1), sig=sigP if args.pr_exact_best else None, best=args.pr_exact_best)
+                    xs["pr"] = GO.exact_pr(xs["pr"], yi, dy, thr["pr95"], tg, rounds=args.pr_exact, iters=args.pr_exact_iters, revert_tol=args.pr_exact_tol, log=(blk == s0 and u < 0.1))
             if stage == "disc" or not (args.pr_repair):
                 return xs
             xs["pr"] = GO.optimise_pr(xs["pr"], yi, dy, thr["pr95"], tg, sigP, 
