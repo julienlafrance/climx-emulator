@@ -8,7 +8,7 @@ import argparse, os, sys, time, numpy as np, pandas as pd, torch
 from climx_emulator.config import ROOT; ROOT = str(ROOT); sys.path.insert(0, f"{ROOT}/ClimX")
 import rnNSE
 from climx_emulator import gpu_idx as GI, gpu_qdm as QD
-from climx_emulator.gpu_full import load_time, load_block
+from climx_emulator.gpu_full_c2 import load_time, load_block
 p = argparse.ArgumentParser(); p.add_argument("held"); p.add_argument("blocks"); p.add_argument("--ckpt", required=True); p.add_argument("--out", required=True)
 p.add_argument("--grid", type=int, default=25); p.add_argument("--device", default="cuda:0"); p.add_argument("--G_shift", type=float, default=0.0); p.add_argument("--G_corr", default="")
 p.add_argument("--skip_existing", action="store_true")

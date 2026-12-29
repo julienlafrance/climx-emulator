@@ -2,7 +2,7 @@
 (v241/v242 : +1,39/+4,47/+3,00 en chaîne). Même calcul que v241 mais sur historique + 3 SSP (années de cv_ssp370_idx + vérité ssp370) et au G de ssp245
 corrigé (G_shift −0,0573 + G_corr_o6c12). Sortie results/v243_delta_final.npz (clés de v219 conservées, D remplacé). Usage : v243_delta_final.py"""
 import glob, os, sys, numpy as np, pandas as pd
-from climx_emulator import cvfold_common as cf, gpu_opt as GO; import rnNSE
+from climx_emulator import cvfold_common as cf, gpu_opt_c2 as GO; import rnNSE
 from climx_emulator.config import ROOT; ROOT = str(ROOT); IO = cf.IDX; N = 192 * 288; KP = [IO.index(n) for n in GO.PR_ORDER]; m_, _ = rnNSE._decode_mask(); mf = m_.reshape(-1); L = np.where(mf >= 0)[0]; regl = mf[L]; regs = np.unique(regl)
 files = sorted(glob.glob(f"{ROOT}/results/full_gpu/cv_ssp370_idx/blk_[0-9][0-9].npz")); z0 = np.load(files[0]); n0 = len(z0["train_G"]); Y = np.zeros((n0 + 86, 6, N), np.float32)
 for f in files:
