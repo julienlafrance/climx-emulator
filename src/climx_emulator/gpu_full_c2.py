@@ -34,7 +34,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--G_shift", type=float, default=0.0, help="décalage constant (K) ajouté au G des années CIBLES (ssp245, ou tenu en CV) ; sonde du G forcé")
     p.add_argument("--G_corr", default="", help="CSV year,dG : correction additive (K) par année du G des années CIBLES (test ou tenu), en plus de --G_shift")
-    p.add_argument("--G_idx_shift", default="", help="décalage de G (K) PAR INDICE appliqué aux seules CIBLES des années cibles (test, ou tenu en CV), ex. CSDI:0.1,GSL:0.05 ; G d'entraînement, reconstruction journalière, mémoire 2015-17 et confiance restent sans décalage")
     p.add_argument("--save_daily", action="store_true", help="écrit les champs journaliers ssp245 de chaque membre (tas, tasmax, tasmin en K, pr en kg m-2 s-1 ; "
                    "float32 (T, C)) dans results/daily/<tag>/blk_XX_mYY.npz + time.npz : contrôle de reproductibilité (src/indices_xclim)")
     p.add_argument("--blocks", default="0:48:1", help="start:stop:step sur les blocs")
@@ -83,7 +82,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--spell_K", action="store_true", help="tramage fin des petites cibles WSDI/CSDI (longueurs de vague réparties sur les membres)")
     p.add_argument("--tgt_shift", type=float, default=0.0, help="poids de la cible « ensemble décalé » (gpu_shift) mélangée aux cibles T et GSL")
     p.add_argument("--shift_grid", type=int, default=25)
-    p.add_argument("--shift_grid_tab", action="store_true", help="v262 : la grille de G de la cible décalée est celle du fichier de quantiles TabICL (--shift_tab_dir), même si le G cible corrigé (--G_corr) sort un peu de sa plage (évaluation bornée à la grille)")
     p.add_argument("--tgt_shift_idx", default="", help="indices T/GSL recevant la cible décalée (vide = tous)")
     p.add_argument("--tgt_shift_w", default="", help="poids par indice, ex. SU:1,TR:1,WSDI:1 (défaut : --tgt_shift)")
     p.add_argument("--shift_qdm_idx", default="", help="indices dont la cible décalée est calculée par quantiles mensuels (ex. SU,TR,TXx,WSDI,GSL)")
@@ -363,7 +361,6 @@ def main() -> None:
                 else: Xd = {v: torch.cat([Xd[v], X["historical"][v][hm]], 0) for v in GI.VARS}; yi_d, mo_d, doy_d, g_d = yi_h, mo_h, doy_h, g_h
             G_all = torch.cat([g_d, Gs[args.holdout] if args.holdout else G245])
             g_grid = torch.linspace(float(G_all.min()), float(G_all.max()), args.shift_grid, device=dev)
-            if args.shift_grid_tab and args.shift_tab_dir: g_grid = tt(np.load(ROOT / args.shift_tab_dir / f"blk_{blk:02d}.npz")["g_grid"], torch.float32)
             qtab = None
             qmix = tt(np.load(ROOT / args.shift_qmix_file)["w"][a * NLON:b * NLON], torch.float32) if args.shift_qmix_file else None
             if args.shift_tab_dir:  # v150 : quantiles TabICL précalculés hors chaîne ; mêmes donneurs et même grille exigés
@@ -526,26 +523,10 @@ def main() -> None:
             if blk == s0:
                 print(f"    mémoire état initial : |résidu commun| moyen 2015 " + " ".join(f"{n}={icT[0, j].abs().mean():.2f}" for j, n in enumerate(GO.T_ORDER)), flush=True)
 
-        GIDX = {kv.split(":")[0]: float(kv.split(":")[1]) for kv in filter(None, args.G_idx_shift.split(","))}  # décalage de G par indice (cibles des années cibles)
-        assert all(n_ in GO.T_ORDER or n_ == "GSL" for n_ in GIDX), f"--G_idx_shift : indices inconnus {GIDX}"
-        if GIDX and blk == s0:
-            print("    décalage de G par indice (cibles des années cibles seulement) : " + ", ".join(f"{n_}:{d_:+.3f} K" for n_, d_ in GIDX.items()), flush=True)
-
-        def tgt_T_tgt(G_t):
-            """cibles T des ANNÉES CIBLES : tgt_T, l'indice n recevant G_t + GIDX[n] (--G_idx_shift) ; les appels d'entraînement (mémoire, confiance) gardent tgt_T."""
-            out = tgt_T(G_t)
-            for n_, d_ in GIDX.items():
-                if n_ in GO.T_ORDER:
-                    j_ = GO.T_ORDER.index(n_); out = out.clone(); out[:, j_] = tgt_T(G_t + d_)[:, j_]
-            return out
-
-        def tgt_GSL_tgt(G_t):
-            return tgt_GSL(G_t + GIDX["GSL"]) if "GSL" in GIDX else tgt_GSL(G_t)
-
-        def target_all(G_t, yi, mo, dy, yr, tgt_years: bool = False):
+        def target_all(G_t):
             """Cibles (ny, 15, C) : quadratique, ou mélange avec l'espérance Monte-Carlo sur les K meilleurs gabarits."""
             q = GI.predict_quadratic(cY, G_t).reshape(len(G_t), 15, C).float()
-            q[:, kT8] = tgt_T_tgt(G_t) if tgt_years else tgt_T(G_t)
+            q[:, kT8] = tgt_T(G_t)
             if pr_tgt_fn is not None: q[:, kP] = pr_tgt_fn(G_t)[:, kP]
             return q
 
@@ -555,7 +536,7 @@ def main() -> None:
             for s in scn:
                 e = ev2[s]
                 nn_t = GI.cell_nnse(e["gt"], idx(recon(e["G"], sel, e["yi"], e["mo"], e["doy"]), e["yr"], e["doy"]))
-                nn_g = GI.cell_nnse(e["gt"], target_all(e["G"], e["yi"], e["mo"], e["doy"], e["yr"]))
+                nn_g = GI.cell_nnse(e["gt"], target_all(e["G"]))
                 ok = torch.isfinite(nn_t) & torch.isfinite(nn_g)
                 accT[ok] += nn_t[ok].to(torch.float64); accG[ok] += nn_g[ok].to(torch.float64); cnt[ok] += 1
             better = (accG > accT + 0.02 * cnt) & (cnt > 0)
@@ -610,7 +591,7 @@ def main() -> None:
             if not (args.pr_opt or args.pr_repair or args.t_opt):
                 return xs
             tg_all = GI.predict_quadratic(cY, G_t).reshape(len(G_t), 15, C).float()
-            tg_all[:, kT8] = tgt_T_tgt(G_t)
+            tg_all[:, kT8] = tgt_T(G_t)
             if pr_tgt_fn is not None: tg_all[:, kP] = pr_tgt_fn(G_t)[:, kP]
             if prS_blk is not None and len(G_t) == 86:  # années cibles : (1−λ)·quad + λ·cible analogue (cases terre)
                 za_ = prS_blk[1]; mix_ = (1.0 - args.pr_shrink_lam) * tg_all[:, kP] + args.pr_shrink_lam * za_
@@ -651,7 +632,7 @@ def main() -> None:
                                                               K=args.dither if (args.dither > 1 and args.spell_K) else None, iters2=args.spell_iters2)
             if args.gsl_repair:
                 iG = GI.INDEX_ORDER.index("GSL")
-                tgG = tgt_GSL_tgt(G_t)
+                tgG = tgt_GSL(G_t)
                 if icG is not None and len(G_t) == 86:
                     tgG = tgG.clone(); tgG[:3] += icG
                 if NSK is not None and len(G_t) == 86:
