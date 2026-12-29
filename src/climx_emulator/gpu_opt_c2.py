@@ -210,8 +210,7 @@ def to_years(x: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, ny: int
 
 
 def optimise_pr(pr: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, thr95: torch.Tensor, targets: torch.Tensor,
-                sigma: torch.Tensor, steps: int = 200, lr: float = 0.05, lam: float = 0.3, log: bool = False,
-                repair: bool = False, refine: int = 0) -> torch.Tensor:
+                sigma: torch.Tensor, lam: float = 0.3, log: bool = False, repair: bool = False, refine: int = 0) -> torch.Tensor:
     """Déforme pr (T, C) pour que les indices de pluie visent targets (ny, 6, C) ; sigma (6, C) pondère la perte.
     steps=0 → pas d'optimisation continue ; repair → réparation discrète CDD/CWD après coup ;
     refine>0 → passe finale d'intensités des jours humides (refine_intensities, `refine` pas) après la réparation."""
@@ -220,30 +219,8 @@ def optimise_pr(pr: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, thr
     pr_mm = (pr * MM_DAY).clamp(min=0)
     P0 = to_years(pr_mm, year_idx, doy, ny, 0.0)  # (ny, 365, C) ; jour manquant → sec
     thr = thr95[None].expand(ny, -1, -1)
-    scale = (P0.sum(1) / 365.0).clamp(min=0.05)[:, None, :]  # mm/j moyen par cellule-année
-    z0 = torch.log(torch.expm1(P0 / scale).clamp(min=1e-6))  # softplus⁻¹(P0/scale)
-    z = z0.clone().requires_grad_(True)
-    opt = torch.optim.Adam([z], lr=lr)
-    w = 1.0 / sigma.clamp(min=1e-3)[None]  # (1, 6, C)
-    sched = [(0.5, 3.0, 20.0), (0.3, 2.0, 10.0), (0.15, 1.0, 5.0), (0.1, 0.7, 3.0)]
-    for i in range(steps):
-        tau_w, tau_run, tau_max = sched[min(i * len(sched) // steps, len(sched) - 1)]
-        P = F.softplus(z) * scale
-        est = soft_indices(P, thr, tau_w, tau_run, tau_max)
-        fit = (((est - targets) * w) ** 2).mean()
-        reg = ((P - P0) ** 2 / scale**2).mean()
-        loss = fit + lam * reg
-        opt.zero_grad(); loss.backward(); opt.step()
-        if log and (i % 50 == 0 or i == steps - 1):
-            print(f"    it {i:3d} fit {fit.item():.4f} reg {reg.item():.4f}", flush=True)
     with torch.no_grad():
-        P = F.softplus(z) * scale if steps > 0 else P0
-        # garde-fou : cellules où la passe continue a divergé (NaN/inf, pluie quasi nulle) → série d'origine
-        bad = ~torch.isfinite(P).all(1).all(0)  # (C,)
-        if bool(bad.any()):
-            if log:
-                print(f"    pluie : {int(bad.sum())} cellules non finies → repli sur la série d'origine", flush=True)
-            P = torch.where(bad[None, None, :], P0, torch.nan_to_num(P, nan=0.0, posinf=0.0, neginf=0.0))
+        P = P0
         if repair:
             P = repair_runs(P, targets[:, 1], targets[:, 2])
     if refine > 0:

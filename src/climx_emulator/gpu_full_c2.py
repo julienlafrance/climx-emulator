@@ -42,9 +42,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--k", type=int, default=K_RANK)
     p.add_argument("--holdout", default="", help="scénario tenu (CV pleine résolution) : entraînement sur les autres, "
                                                   "prédiction de ses années, nNSE par cellule sauvegardé")
-    p.add_argument("--pr_opt", action="store_true",
-                   help="optimise la série de pluie prédite pour viser l'espérance des 6 indices (gpu_opt.optimise_pr)")
-    p.add_argument("--opt_steps", type=int, default=200)
     p.add_argument("--opt_lam", type=float, default=0.3)
     p.add_argument("--pr_repair", action="store_true", help="réparation discrète CDD/CWD (gpu_opt.repair_runs) après --pr_opt")
     p.add_argument("--pr_refine", type=int, default=0, help="pas de la passe finale d'intensités des jours humides après réparation")
@@ -555,7 +552,7 @@ def main() -> None:
                       stage: str = "all", u: float | None = None, cont: dict | None = None) -> dict:
             """stage « all » : chaîne complète (ordre historique) ; « cont » : parties continues seules (T optimisée, pluie) ;
             « disc » : réparations discrètes T/vagues/GSL sur `cont`, tramées par u."""
-            if not (args.pr_opt or args.pr_repair or args.t_opt):
+            if not (args.pr_repair or args.t_opt):
                 return xs
             tg_all = GI.predict_quadratic(cY, G_t).reshape(len(G_t), 15, C).float()
             tg_all[:, kT8] = tgt_T(G_t)
@@ -582,8 +579,8 @@ def main() -> None:
                     xs["tas"], xs["tasmax"], xs["tasmin"], yi, dy, thr["tx90"], thr["tn10"], tgT, sigT,
                     steps=args.t_steps, lam=args.t_lam, log=(blk == s0), trust=trustT)
             if stage == "cont":
-                if args.pr_opt or args.pr_repair:
-                    xs["pr"] = GO.optimise_pr(xs["pr"], yi, dy, thr["pr95"], tg, sigP, steps=args.opt_steps if args.pr_opt else 0,
+                if args.pr_repair:
+                    xs["pr"] = GO.optimise_pr(xs["pr"], yi, dy, thr["pr95"], tg, sigP, 
                                               lam=args.opt_lam, log=False, repair=args.pr_repair, refine=args.pr_refine)
                 return xs
             if args.t_repair:
@@ -619,9 +616,9 @@ def main() -> None:
                 xs["pr"] = GO.repair_pr_disc(xs["pr"], yi, dy, tg, u, r10=not args.pr_dither_no_r10)
                 if args.pr_exact > 0:
                     xs["pr"] = GO.exact_pr(xs["pr"], yi, dy, thr["pr95"], tg, rounds=args.pr_exact, iters=args.pr_exact_iters, revert_tol=args.pr_exact_tol, log=(blk == s0 and u < 0.1), sig=sigP if args.pr_exact_best else None, best=args.pr_exact_best)
-            if stage == "disc" or not (args.pr_opt or args.pr_repair):
+            if stage == "disc" or not (args.pr_repair):
                 return xs
-            xs["pr"] = GO.optimise_pr(xs["pr"], yi, dy, thr["pr95"], tg, sigP, steps=args.opt_steps if args.pr_opt else 0,
+            xs["pr"] = GO.optimise_pr(xs["pr"], yi, dy, thr["pr95"], tg, sigP, 
                                       lam=args.opt_lam, log=(blk == s0), repair=args.pr_repair, refine=args.pr_refine)
             if blk == s0:  # diagnostic : indices exacts vs cibles, avant / après
                 yr = tt(np.unique(np.asarray(yi.cpu()))) if False else None
