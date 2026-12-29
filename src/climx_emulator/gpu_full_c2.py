@@ -32,7 +32,6 @@ def parse() -> argparse.Namespace:
     p = argparse.ArgumentParser()
     p.add_argument("--tag", default="v3b_full")
     p.add_argument("--device", default="cuda:0")
-    p.add_argument("--G_shift", type=float, default=0.0, help="décalage constant (K) ajouté au G des années CIBLES (ssp245, ou tenu en CV) ; sonde du G forcé")
     p.add_argument("--G_corr", default="", help="CSV year,dG : correction additive (K) par année du G des années CIBLES (test ou tenu), en plus de --G_shift")
     p.add_argument("--save_daily", action="store_true", help="écrit les champs journaliers ssp245 de chaque membre (tas, tasmax, tasmin en K, pr en kg m-2 s-1 ; "
                    "float32 (T, C)) dans results/daily/<tag>/blk_XX_mYY.npz + time.npz : contrôle de reproductibilité (src/indices_xclim)")
@@ -54,8 +53,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--t_trust", action="store_true",
                    help="temp_opt : n'optimise un indice dans une cellule que si sa cible bat le gabarit sur les années "
                         "d'évaluation d'entraînement (carte de confiance, données d'entraînement seules)")
-    p.add_argument("--save_monthly", action="store_true",
-                   help="sauvegarde les moyennes mensuelles par année (entraînement et tenu) dans le bloc — données du modèle spatial")
     p.add_argument("--save_train_idx", action="store_true",
                    help="sauvegarde les indices d'entraînement (n, 15, C), G et étiquettes scénario/année dans le bloc")
     p.add_argument("--t_force", default="",
@@ -178,8 +175,6 @@ def main() -> None:
             tmp.rename(daily / "time.npz")
     years_245 = np.unique(tax["year"])
     G245 = torch.as_tensor(G["ssp245"].reindex(years_245).values, device=dev, dtype=torch.float32)
-    if args.G_shift:
-        G245 = G245 + args.G_shift; print(f"G_shift {args.G_shift:+.3f} K appliqué au G cible", flush=True)
     Gcorr = None
     if args.G_corr:
         gc = pd.read_csv(ROOT / args.G_corr if not args.G_corr.startswith("/") else args.G_corr).set_index("year")["dG"]
@@ -219,8 +214,6 @@ def main() -> None:
             yi = np.searchsorted(YRS[s], tm[s]["year"])
             YI[s], MO[s], DOY[s] = tt(yi), tt(tm[s]["month"]), tt(tm[s]["doy"])
             Gs[s] = tt(G[s].reindex(YRS[s]).values, torch.float32)
-            if s == args.holdout and args.G_shift:
-                Gs[s] = Gs[s] + args.G_shift  # tenu : même sonde qu'en test ; les G d'entraînement (scn) restent intacts
             if s == args.holdout and Gcorr is not None:
                 Gs[s] = Gs[s] + Gcorr(YRS[s])
             X[s] = {v: tt(load_block(tm[s]["parts"], v, a, b)) for v in GI.VARS}
@@ -662,10 +655,6 @@ def main() -> None:
                 extra.update({"train_idx": Y.cpu().numpy().astype(np.float32), "train_G": Gtr.cpu().numpy(),
                               "train_scn": np.concatenate([[s] * len(YRS[s]) for s in scn]),
                               "train_year": np.concatenate([YRS[s] for s in scn]), "holdout_G": Gs[h].cpu().numpy()})
-            if args.save_monthly:
-                for v in GI.VARS:
-                    extra[f"train_M_{v}"] = M[v].cpu().numpy().astype(np.float32)
-                    extra[f"holdout_M_{v}"] = GI.monthly_means(X[h][v], YI[h], MO[h], len(YRS[h])).cpu().numpy().astype(np.float32)
         # --- ssp245 (inutile en CV : on ne garde que le tenu ; évite une optimisation coûteuse)
         if args.holdout:
             pred = torch.zeros((86, 15, C), device=dev)

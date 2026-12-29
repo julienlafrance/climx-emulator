@@ -76,11 +76,11 @@ args = ""
 [step.training_indices]
 # Indices of every training year on the full grid. Read by the five steps below.
 module = "climx_emulator.gpu_full_c2"
-args = "--tag cv_ssp370_idx --holdout ssp370 --tgt_fit ssp --save_train_idx --save_monthly --device {device} --blocks {blocks}"
+args = "--tag cv_ssp370_idx --holdout ssp370 --tgt_fit ssp --save_train_idx --device {device} --blocks {blocks}"
 
 [step.training_indices_ssp126]
 module = "climx_emulator.gpu_full_c2"
-args = "--tag cv_ssp126_idx --holdout ssp126 --tgt_fit ssp --save_train_idx --save_monthly --device {device} --blocks {blocks}"
+args = "--tag cv_ssp126_idx --holdout ssp126 --tgt_fit ssp --save_train_idx --device {device} --blocks {blocks}"
 
 [step.rain_analogues]
 module = "climx_emulator.v104_pr_shrink_table"
