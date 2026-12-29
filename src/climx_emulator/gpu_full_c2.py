@@ -118,7 +118,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--shift_qh2", type=float, default=0.0, help="v168 : seconde bande passante des quantiles (cible décalée par régime, avec --shift_qmix_file)")
     p.add_argument("--tgt_shift_w_reg", default="", help="v169 : poids de la cible décalée dans les cases à --shift_qmix_file > 0, ex. GSL:0.667,TXx:0.667")
     p.add_argument("--shift_rule_file", default="", help="v172 : npz WQ, WH (9, 55296) poids par (indice, case) des cibles décalées h = --shift_qh et h = --shift_qh2 (remplace --tgt_shift_w ; indices idx)")
-    p.add_argument("--dump_tgt_parts", action="store_true", help="v176 (CV) : écrit parts_NN.npz (base T, base GSL, cibles décalées h et h2, vérité) des années tenues et saute l'optimisation")
     p.add_argument("--shift_qmix_file", default="", help="v168 : npz w (55296,) poids par case de la cible à --shift_qh2 (0 = inchangé)")
     p.add_argument("--shift_noscale", action="store_true")
     p.add_argument("--shift_pr", type=float, default=0.0, help="poids de la cible décalée pour la pluie (ratio mensuel)")
@@ -432,7 +431,7 @@ def main() -> None:
             shiftT = GS.ShiftTarget(Xd, yi_d, mo_d, doy_d, g_d, idx, g_grid, scale=not args.shift_noscale, pr_scale=args.shift_pr > 0, log=(blk == s0),
                                     qdm_idx=set(filter(None, args.shift_qdm_idx.split(","))) or None, hd=args.shift_hd,
                                     qfit=args.shift_qdm_fit, qh=args.shift_qh, qh_hi=args.shift_qh_hi, qh_g=QHG, pr_kant=args.shift_pr_kant, qtab_pr=qtab_pr, qtab_pr_w=args.shift_tab_pr_w, qtab=qtab, qtab_w=args.shift_tab_w, qtab_idx=set(filter(None, args.shift_tab_idx.split(","))) or None, qh2=args.shift_qh2, qmix=qmix,
-                                    keep2=bool(args.shift_rule_file) or args.dump_tgt_parts)
+                                    keep2=bool(args.shift_rule_file))
             shiftL = None
             if HIST2 is not None and args.shift_hist_tab_idx:  # v214 : cible décalée LL seule (donneurs SSP, sans TabICL ni pluie) pour isoler la moitié LL
                 torch.cuda.empty_cache()
@@ -812,11 +811,6 @@ def main() -> None:
                 acc = p_m if acc is None else acc + p_m
             return acc / len(members)
 
-        if args.dump_tgt_parts and args.holdout:  # v176 (07/11) : composantes des cibles de la chaîne pour l'ajustement des poids, sans optimisation
-            h_ = args.holdout; Gh_ = Gs[h_]; out_p = out / f"parts_{blk:02d}.npz"
-            np.savez(out_p, base_T=tgt_T_base(Gh_).cpu().numpy(), base_G=tgt_GSL_base(Gh_).cpu().numpy(), S=shiftT(Gh_).cpu().numpy(), S2=shiftT(Gh_, second=True).cpu().numpy(),
-                     icT=(icT.cpu().numpy() if icT is not None else np.zeros(0)), gt=idx(X[h_], tt(tm[h_]["year"]), DOY[h_]).cpu().numpy(), rows=np.array([a, b]), T_ORDER=np.array(GO.T_ORDER))
-            print(f"bloc {blk:2d} : composantes des cibles écrites ({time.time()-t0:.0f}s)", flush=True); del X, tmpl, M, Y; torch.cuda.empty_cache(); continue
         extra = {}
         if args.holdout:
             # --- CV pleine résolution : prédire le scénario tenu, nNSE par cellule × indice vs sa vérité (torch)
