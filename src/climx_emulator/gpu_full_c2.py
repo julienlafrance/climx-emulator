@@ -122,7 +122,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--shift_rule_file", default="", help="v172 : npz WQ, WH (9, 55296) poids par (indice, case) des cibles décalées h = --shift_qh et h = --shift_qh2 (remplace --tgt_shift_w ; indices idx)")
     p.add_argument("--dump_tgt_parts", action="store_true", help="v176 (CV) : écrit parts_NN.npz (base T, base GSL, cibles décalées h et h2, vérité) des années tenues et saute l'optimisation")
     p.add_argument("--shift_qmix_file", default="", help="v168 : npz w (55296,) poids par case de la cible à --shift_qh2 (0 = inchangé)")
-    p.add_argument("--shift_emu", action="store_true", help="avec --shift_qdm_idx : quantiles mensuels émulés par l'U-Net v51 (results/v51_qemu_all_*) au lieu du linéaire en G")
     p.add_argument("--shift_noscale", action="store_true")
     p.add_argument("--shift_pr", type=float, default=0.0, help="poids de la cible décalée pour la pluie (ratio mensuel)")
     p.add_argument("--sat_freq", type=float, default=0.0,
@@ -413,7 +412,6 @@ def main() -> None:
                 r0_, r1_ = (float(x_) for x_ in args.shift_qh_ramp.split(",")); gm_ = float(g_d.min()); QHG = (gm_ + r0_, gm_ + r1_)
             if args.shift_hist > 0 and "historical" in scn:
                 # donneurs historiques ≥ shift_hist (v41w : réduisent le biais de queue froide à faible G)
-                assert not args.shift_emu, "--shift_hist incompatible avec --shift_emu"
                 hm = tt(tm["historical"]["year"] >= args.shift_hist); y0h = int(np.searchsorted(YRS["historical"], args.shift_hist))
                 yi_h = torch.cat([yi_d, YI["historical"][hm] - y0h + int(offs_d[-1])]); mo_h = torch.cat([mo_d, MO["historical"][hm]]); doy_h = torch.cat([doy_d, DOY["historical"][hm]])
                 g_h = torch.cat([g_d, Gs["historical"][y0h:]])
@@ -422,18 +420,6 @@ def main() -> None:
             G_all = torch.cat([g_d, Gs[args.holdout] if args.holdout else G245])
             g_grid = torch.linspace(float(G_all.min()), float(G_all.max()), args.shift_grid, device=dev)
             if args.shift_grid_tab and args.shift_tab_dir: g_grid = tt(np.load(ROOT / args.shift_tab_dir / f"blk_{blk:02d}.npz")["g_grid"], torch.float32)
-            qemu = None
-            if args.shift_emu:
-                # quantiles mensuels ÉMULÉS (v51) : rangs years.npz (hist, 126, 370, 585) ; cibles = tenu, ou ssp245 ajouté en fin d'axe (final)
-                yz = np.load(ROOT / "results/v50_q/years.npz"); key = {(str(s_), int(y_)): i_ for i_, (s_, y_) in enumerate(zip(yz["scn"], yz["year"]))}
-                tgt_scn = args.holdout if args.holdout else "ssp245"; qemu = {}
-                for v in ("tas", "tasmax", "tasmin"):
-                    E_ = np.load(ROOT / f"results/v51_qemu_all_{tgt_scn}_{v}.npy", mmap_mode="r")  # (n_all, 12, 17, 192, 288) float16
-                    rows_e = np.load(ROOT / f"results/v51_qemu_rows_{tgt_scn}_{v}.npy"); pos = {int(r_): i_ for i_, r_ in enumerate(rows_e)}
-                    don_rows = [pos[key[(s_, int(y_))]] for s_ in don for y_ in YRS[s_]]
-                    tgt_rows = [pos[key[(args.holdout, int(y_))]] for y_ in YRS[args.holdout]] if args.holdout else [pos[len(yz["scn"]) + i_] for i_ in range(86)]
-                    Eb = np.ascontiguousarray(E_[:, :, :, a:b, :]).reshape(E_.shape[0], 12, 17, C)
-                    qemu[v] = (tt(Eb[don_rows], torch.float16), tt(Eb[tgt_rows], torch.float16)); del Eb
             qtab = None
             qmix = tt(np.load(ROOT / args.shift_qmix_file)["w"][a * NLON:b * NLON], torch.float32) if args.shift_qmix_file else None
             if args.shift_tab_dir:  # v150 : quantiles TabICL précalculés hors chaîne ; mêmes donneurs et même grille exigés
@@ -446,14 +432,14 @@ def main() -> None:
                 assert np.allclose(zp["g_d"], g_d.cpu().numpy(), atol=1e-5) and np.allclose(zp["g_grid"], g_grid.cpu().numpy(), atol=1e-5), "v183 : donneurs ou grille G différents"
                 qtab_pr = (tt(zp["Qd_pr"], torch.float32), tt(zp["Qg_pr"], torch.float32)); del zp
             shiftT = GS.ShiftTarget(Xd, yi_d, mo_d, doy_d, g_d, idx, g_grid, scale=not args.shift_noscale, pr_scale=args.shift_pr > 0, log=(blk == s0),
-                                    qdm_idx=set(filter(None, args.shift_qdm_idx.split(","))) or None, qemu=qemu, hd=args.shift_hd,
+                                    qdm_idx=set(filter(None, args.shift_qdm_idx.split(","))) or None, hd=args.shift_hd,
                                     qfit=args.shift_qdm_fit, qh=args.shift_qh, qh_hi=args.shift_qh_hi, qlev=args.shift_qlev, qmon=args.shift_qmon, qh_g=QHG, pr_kant=args.shift_pr_kant, qtab_pr=qtab_pr, qtab_pr_w=args.shift_tab_pr_w, qtab=qtab, qtab_w=args.shift_tab_w, qtab_idx=set(filter(None, args.shift_tab_idx.split(","))) or None, qh2=args.shift_qh2, qmix=qmix,
                                     keep2=bool(args.shift_rule_file) or args.dump_tgt_parts)
             shiftL = None
             if HIST2 is not None and args.shift_hist_tab_idx:  # v214 : cible décalée LL seule (donneurs SSP, sans TabICL ni pluie) pour isoler la moitié LL
                 torch.cuda.empty_cache()
                 shiftL = GS.ShiftTarget(Xd, yi_d, mo_d, doy_d, g_d, idx, g_grid, scale=not args.shift_noscale, pr_scale=False, log=False,
-                                        qdm_idx=set(filter(None, args.shift_qdm_idx.split(","))) or None, qemu=None, hd=args.shift_hd,
+                                        qdm_idx=set(filter(None, args.shift_qdm_idx.split(","))) or None, hd=args.shift_hd,
                                         qfit=args.shift_qdm_fit, qh=args.shift_qh, qh_hi=args.shift_qh_hi, qlev=args.shift_qlev, qmon=args.shift_qmon, qh_g=QHG, pr_kant=False, qh2=args.shift_qh2, qmix=qmix)
             if HIST2 is not None:  # v210 : cible décalée avec donneurs historiques pour quelques indices (pas de quantiles TabICL : donneurs différents)
                 hm_, yi_h, mo_h, doy_h, g_h = HIST2; tgtG_ = Gs[args.holdout] if args.holdout else G245
@@ -463,7 +449,7 @@ def main() -> None:
                 # 15/11 : pas de pluie dans cette 2e cible (pr_scale / pr_kant coupés : inutiles pour les indices T, et manque de mémoire en final à 293 donneurs)
                 assert not any(n_ in GI.INDEX_ORDER[9:] for n_ in args.shift_hist_idx.split(",")), "--shift_hist_idx : indices de température seulement"
                 shiftH = GS.ShiftTarget(Xd_h, yi_h, mo_h, doy_h, g_h, idx, gg_h, scale=not args.shift_noscale, pr_scale=False, log=(blk == s0),
-                                        qdm_idx=set(filter(None, args.shift_qdm_idx.split(","))) or None, qemu=None, hd=args.shift_hd,
+                                        qdm_idx=set(filter(None, args.shift_qdm_idx.split(","))) or None, hd=args.shift_hd,
                                         qfit=args.shift_qdm_fit, qh=args.shift_qh, qh_hi=args.shift_qh_hi, qlev=args.shift_qlev, qmon=args.shift_qmon, qh_g=QHG, pr_kant=False, qh2=args.shift_qh2, qmix=qmix)
                 del Xd_h, HIST2
                 KH_ = [GI.INDEX_ORDER.index(n_) for n_ in filter(None, args.shift_hist_idx.split(","))]; shiftS = shiftT

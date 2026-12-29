@@ -118,7 +118,7 @@ def _kant_pr_F(Xd, yi_d, mo_d, doy_d, g_d, g_grid, idx_fn, nyd, h, qtab_pr=None,
 class ShiftTarget:
     def __init__(self, Xd: dict, yi_d: torch.Tensor, mo_d: torch.Tensor, doy_d: torch.Tensor, g_d: torch.Tensor,
                  idx_fn, g_grid: torch.Tensor, scale: bool = True, pr_scale: bool = False, log: bool = False,
-                 qdm_idx: set | None = None, qemu: dict | None = None, hd: float = 0.0, qfit: str = "lin", qh: float = 0.65,
+                 qdm_idx: set | None = None, hd: float = 0.0, qfit: str = "lin", qh: float = 0.65,
                  qh_hi: float = 0.0, qh_g: tuple = (0.0, 1.0), qlev: int = 0, qmon: int = 0, pr_kant: bool = False, qtab_pr=None, qtab_pr_w: float = 0.5, qtab: dict | None = None, qtab_w: float = 0.5, qtab_idx: set | None = None, qh2: float = 0.0, qmix: torch.Tensor | None = None,
                  keep2: bool = False):
         """Xd : {var: (Td, C)} séries journalières des donneurs concaténées ; yi_d (Td,) indice d'année donneuse 0..nyd−1 ;
@@ -234,28 +234,6 @@ class ShiftTarget:
         self.grid = g_grid.to(torch.float64); self.F = F; self.F2 = None
         if qdm_idx and keep2 and Fq2 is not None:
             self.F2 = F.clone(); self.F2[:, kq] = Fq2[:, kq]
-        self.F_year = None; self.kq = []
-        if qdm_idx and qemu is not None:
-            # quantiles ÉMULÉS (U-Net spatial v51) : Q_src = émulation in-sample de l'année donneuse, Q_tgt = émulation de l'année cible
-            # (avec ses aérosols) → une évaluation par année cible (86), pour les indices qdm_idx
-            from climx_emulator import gpu_qdm as QD
-            kq = [GI.INDEX_ORDER.index(n) for n in qdm_idx if n in GI.INDEX_ORDER]; self.kq = kq
-            TV = ("tas", "tasmax", "tasmin"); nt = next(iter(qemu.values()))[1].shape[0]
-            sl_y = [(yi_d == y).nonzero(as_tuple=True)[0] for y in range(nyd)]
-            Fy = torch.zeros((nt, 15, C), device=F.device)
-            for t in range(nt):
-                xq = {v: Xd[v].clone() for v in TV}
-                for y in range(nyd):
-                    sl = sl_y[y]; mo_y = mo_d[sl]
-                    for v in TV:
-                        Qd_, Qt_ = qemu[v]  # (nyd, 12, L, C), (nt, 12, L, C) float16
-                        Qs = torch.cummax(Qd_[y].float(), dim=1).values[mo_y]; Qt = torch.cummax(Qt_[t].float(), dim=1).values[mo_y]
-                        xq[v][sl] = QD.map_sequence(Xd[v][sl], mo_y, None, Qs, Qt, mult=False)
-                xq["pr"] = Xd["pr"]
-                Fy[t] = idx_fn(xq, yi_d, doy_d).mean(0); del xq
-            self.F_year = Fy
-            if log:
-                print(f"    cible décalée : quantiles ÉMULÉS pour {sorted(qdm_idx)} ({nt} années cibles)", flush=True)
         if log:
             print(f"    cible décalée : {nyd} donneurs, G* ∈ [{g_grid.min():.2f}, {g_grid.max():.2f}] ({len(g_grid)} points)", flush=True)
 
@@ -269,6 +247,4 @@ class ShiftTarget:
         F_ = self.F2 if second else self.F
         assert F_ is not None, "seconde cible décalée absente (keep2 / qh2)"
         out = (1 - w) * F_[j - 1] + w * F_[j]
-        if self.F_year is not None and len(G_t) == self.F_year.shape[0]:
-            out = out.clone(); out[:, self.kq] = self.F_year[:, self.kq]
         return out
