@@ -80,11 +80,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--trust_offset", type=int, default=-1,
                    help="carte de confiance évaluée sur des années d'entraînement DIFFÉRENTES de celles de la sélection du gabarit "
                         "(phase 0..5 du pas 6 ; −1 = mêmes années, biais de sélection en faveur du gabarit)")
-    p.add_argument("--tgt_ens", type=int, default=0,
-                   help="cibles = espérance Monte-Carlo : moyenne des indices des K meilleurs gabarits (sans optimisation), "
-                        "mélangée aux cibles quadratiques par --tgt_mix ; série unique inchangée (légal)")
-    p.add_argument("--tgt_mix", type=float, default=1.0, help="poids de la cible ensemble dans le mélange (1 = ensemble seul)")
-    p.add_argument("--tgt_ens_tonly", action="store_true", help="cibles ensemble pour les 8 indices température seulement (pluie : quadratique)")
     p.add_argument("--t_repair", action="store_true", help="réparation discrète exacte FD/SU/ID/TR après temp_opt (gpu_opt.repair_t_counts)")
     p.add_argument("--t_rep_ext", action="store_true", help="avec --t_repair : TXx/TNn exacts aussi")
     p.add_argument("--gsl_repair", action="store_true", help="réparation discrète exacte de GSL sur tas (cible quadratique SSP)")
@@ -392,7 +387,6 @@ def main() -> None:
         kT8 = [GI.INDEX_ORDER.index(x) for x in GO.T_ORDER]
         sigT = torch.sqrt(s2.reshape(15, C)[kT8]).float()  # (8, C)
         trustT = torch.ones((8, C), device=dev)
-        members_tgt = [to_var({g: cand[g][order[g][m], ar] for g in groups}) for m in range(min(args.tgt_ens, args.k))]
 
         GfitL = Gtr[fit_rows].to(torch.float64); YfitL = Y[fit_rows].reshape(int(fit_rows.sum()), -1).to(torch.float64)
         shiftT = None; qmix = None
@@ -599,16 +593,7 @@ def main() -> None:
             q = GI.predict_quadratic(cY, G_t).reshape(len(G_t), 15, C).float()
             q[:, kT8] = tgt_T_tgt(G_t) if tgt_years else tgt_T(G_t)
             if pr_tgt_fn is not None: q[:, kP] = pr_tgt_fn(G_t)[:, kP]
-            if not members_tgt:
-                return q
-            e = None
-            for m_sel in members_tgt:
-                p_m = idx(recon(G_t, m_sel, yi, mo, dy), yr, dy)
-                e = p_m if e is None else e + p_m
-            e = e / len(members_tgt)
-            if args.tgt_ens_tonly:
-                out = q.clone(); out[:, kT8] = args.tgt_mix * e[:, kT8] + (1.0 - args.tgt_mix) * q[:, kT8]; return out
-            return args.tgt_mix * e + (1.0 - args.tgt_mix) * q
+            return q
 
         if args.t_trust:
             # carte de confiance : sur les années d'évaluation d'entraînement, la cible quadratique bat-elle le gabarit retenu ?
@@ -670,12 +655,9 @@ def main() -> None:
             « disc » : réparations discrètes T/vagues/GSL sur `cont`, tramées par u."""
             if not (args.pr_opt or args.pr_repair or args.t_opt):
                 return xs
-            if members_tgt and mo is not None:
-                tg_all = target_all(G_t, yi, mo, dy, yr, tgt_years=True)
-            else:
-                tg_all = GI.predict_quadratic(cY, G_t).reshape(len(G_t), 15, C).float()
-                tg_all[:, kT8] = tgt_T_tgt(G_t)
-                if pr_tgt_fn is not None: tg_all[:, kP] = pr_tgt_fn(G_t)[:, kP]
+            tg_all = GI.predict_quadratic(cY, G_t).reshape(len(G_t), 15, C).float()
+            tg_all[:, kT8] = tgt_T_tgt(G_t)
+            if pr_tgt_fn is not None: tg_all[:, kP] = pr_tgt_fn(G_t)[:, kP]
             if prS_blk is not None and len(G_t) == 86:  # années cibles : (1−λ)·quad + λ·cible analogue (cases terre)
                 za_ = prS_blk[1]; mix_ = (1.0 - args.pr_shrink_lam) * tg_all[:, kP] + args.pr_shrink_lam * za_
                 tg_all = tg_all.clone(); tg_all[:, kP] = torch.where(torch.isfinite(za_), mix_, tg_all[:, kP])
