@@ -11,7 +11,7 @@ import pandas as pd
 import torch
 
 from climx_emulator.config import ROOT, raw_file
-from climx_emulator.gpu_idx import VARS
+from climx_emulator.indices import VARIABLES
 
 ARRAYS = ROOT / "data/full_np"
 HISTORICAL_PARTS = ["historical_1850_1931", "historical_1932_2014"]
@@ -38,7 +38,7 @@ def scenario_parts(name: str) -> list[str]:
     parts = HISTORICAL_PARTS if name == "historical" else [name]
     parts = [p for p in parts if (ARRAYS / p / "DONE").exists()]
     if not parts:
-        raise FileNotFoundError(f"no converted data for {name} in {ARRAYS}: run etl_full first")
+        raise FileNotFoundError(f"no converted data for {name} in {ARRAYS}: run climx_emulator.convert first")
     return parts
 
 
@@ -85,7 +85,7 @@ def make_period(
 
 def read_scenario(name: str, rows: slice, levels: dict[str, pd.Series], corrected: bool, device: torch.device) -> Scenario:
     period = make_period(time_axis(name), levels, name, corrected, device)
-    return Scenario(**vars(period), fields={v: torch.as_tensor(read_rows(name, v, rows), device=device) for v in VARS})
+    return Scenario(**vars(period), fields={v: torch.as_tensor(read_rows(name, v, rows), device=device) for v in VARIABLES})
 
 
 def ssp245_period(levels: dict[str, pd.Series], device: torch.device) -> Period:

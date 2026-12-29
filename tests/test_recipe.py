@@ -9,7 +9,7 @@ from climx_emulator.config import raw_file
 
 RECIPES = Path(__file__).parent.parent / "recipes"
 RUN = {"tag", "device", "blocks"}
-FILES = {"G_corr", "pr_shrink", "tgt_delta_file", "shift_qmix_file", "shift_tab_dir", "shift_tab_pr_dir"}
+FILES = {"warming_correction", "rain_analogues", "target_changes", "regime_map", "tabicl_temperature", "tabicl_rain"}
 
 
 def options(recipe: str, step: str) -> dict:
@@ -22,12 +22,16 @@ def differences(a: dict, b: dict) -> set[str]:
 
 def test_defaults_are_the_settings_of_the_submission():
     submission = options("final.toml", "pass2")
-    assert differences(submission, vars(chain.parse([]))) == RUN | FILES | {"t_coh2"}
-    assert submission["blocks"] == "7:8:1" and submission["dither"] == 64
+    assert differences(submission, vars(chain.parse([]))) == RUN | FILES | {"cool_nights"}
+    assert submission["blocks"] == "7:8:1" and submission["members"] == 64
 
 
 def test_the_two_passes_differ_by_one_option_and_one_file():
-    assert differences(options("final.toml", "pass1"), options("final.toml", "pass2")) == {"tag", "t_coh2", "tgt_delta_file"}
+    assert differences(options("final.toml", "pass1"), options("final.toml", "pass2")) == {
+        "tag",
+        "cool_nights",
+        "target_changes",
+    }
 
 
 def test_lite_recipe_only_drops_full_resolution_files():

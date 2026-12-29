@@ -6,7 +6,7 @@ import torch
 import xarray as xr
 
 from climx_emulator import check_indices as C
-from climx_emulator import gpu_idx as GI
+from climx_emulator import indices as I
 from climx_emulator import official
 
 
@@ -47,10 +47,10 @@ def test_same_as_official(results):
     assert all(r["varying cells"] > 0 for r in rows), "an index that never varies tests nothing"
 
 
-@pytest.mark.parametrize("name", GI.INDEX_ORDER)
+@pytest.mark.parametrize("name", I.INDEX_ORDER)
 def test_comparison_detects_one_wrong_value(results, name):
     ours, reference, ties = results
-    k = GI.INDEX_ORDER.index(name)
+    k = I.INDEX_ORDER.index(name)
     wrong = ours.copy()
     year, cell = np.argwhere(~ties.get(name, np.zeros(ours[:, k].shape, bool)))[0]
     wrong[year, k, cell] += 1e-3 * max(1.0, abs(wrong[year, k, cell]))

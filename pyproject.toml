@@ -48,8 +48,6 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM"]
-# Formatted, but not linted yet: long French comments and closures that the next changes remove.
-exclude = ["src/climx_emulator/gpu_*.py", "src/climx_emulator/v[0-9]*.py", "src/climx_emulator/cvfold_common.py", "src/climx_emulator/etl_full.py", "src/climx_emulator/assemble_full.py", "src/climx_emulator/make_G_forced.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

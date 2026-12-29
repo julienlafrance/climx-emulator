@@ -12,64 +12,64 @@
 [common]
 # Options shared by both passes.
 options = """
-  --tgt_local 0.65 --tgt_stack FD,ID,GSL,TXx,TNn,CSDI --ic_mem 0.5 --ns_skew 2 --ns_shrink_lam 0.5
-  --tgt_shift_w SU:1,TR:1,WSDI:1,TXx:0.5,TNn:0.75,GSL:0.5,CSDI:0.5 --tgt_shift_w_reg GSL:0.667,TXx:0.667
-  --shift_qdm_idx SU,TR,GSL,TXx,TNn,WSDI,CSDI --shift_qh_hi 1.5 --shift_qh_ramp 0.45,0.75 --shift_qh2 1.0
-  --shift_pr 0.5 --shift_hist 1980 --shift_hist_idx TXx,GSL --shift_hist_tab_idx TNn
-  --dither 64 --pr_refine 120 --sat_freq 0.9 --spell_iters2 400 --pr_exact 2 --pr_exact_tol 0.03
+  --bandwidth 0.65 --averaged FD,ID,GSL,TXx,TNn,CSDI --memory 0.5 --score_correction 2 --score_shrinkage 0.5
+  --transport_weights SU:1,TR:1,WSDI:1,TXx:0.5,TNn:0.75,GSL:0.5,CSDI:0.5 --transport_weights_regime GSL:0.667,TXx:0.667
+  --quantile_bandwidth_high 1.5 --quantile_ramp 0.45,0.75 --quantile_bandwidth_regime 1.0
+  --transport_weight_rain 0.5 --history_from 1980 --history_indices TXx,GSL --history_indices_partial TNn
+  --members 64 --rain_steps 120 --full_year_share 0.9 --spell_iterations 400 --rain_rounds 2 --rain_tolerance 0.03
 """
 # Options that need files which exist only at full resolution.
 full_resolution_options = """
-  --G_corr results/G_corr_dep1945_final.csv
-  --pr_shrink results/pr_shrink_o6c12_ana50.npz --pr_shrink_lam 0.25
-  --shift_qmix_file results/v168_qmix_final.npz
-  --shift_tab_dir results/v150_tab_final --shift_tab_w 0.5 --shift_tab_idx SU,TR,TNn,CSDI
-  --shift_tab_pr_dir results/v183_tab_final --shift_tab_pr_w 0.5
+  --warming_correction results/G_corr_dep1945_final.csv
+  --rain_analogues results/pr_shrink_o6c12_ana50.npz --rain_analogues_weight 0.25
+  --regime_map results/v168_qmix_final.npz
+  --tabicl_temperature results/v150_tab_final --tabicl_weight 0.5 --tabicl_indices SU,TR,TNn,CSDI
+  --tabicl_rain results/v183_tab_final --tabicl_weight_rain 0.5
 """
 
 # --- the two passes ---------------------------------------------------------------------------------------------------------
 
 [step.quantiles_temperature]
-module = "climx_emulator.v150_tab_quantiles"
-args = """final {block_list} --ckpt results/v144_final/best.pt --out results/v150_tab_final --vars tasmax,tasmin
+module = "climx_emulator.inputs.tabicl_quantiles"
+args = """temperature {block_list} --ckpt results/v144_final/best.pt --out results/v150_tab_final
   --device {device} --G_shift=-0.0573 --G_corr results/G_corr_o6c12.csv"""
 
 [step.quantiles_rain]
-module = "climx_emulator.v183_tab_pr_quantiles"
-args = """final {block_list} --ckpt results/v183_final/best.pt --out results/v183_tab_final
+module = "climx_emulator.inputs.tabicl_quantiles"
+args = """rain {block_list} --ckpt results/v183_final/best.pt --out results/v183_tab_final
   --device {device} --G_shift=-0.0573 --G_corr results/G_corr_o6c12.csv"""
 
 [step.pass1]
 module = "climx_emulator.chain"
 chain = true
-args = "--tag final_pass1 --tgt_delta_file results/v245_delta_final.npz --device {device} --blocks {blocks}"
+args = "--tag final_pass1 --target_changes results/v245_delta_final.npz --device {device} --blocks {blocks}"
 
 [step.compensation]
-module = "climx_emulator.v310_delta_compensation"
-env = { COMP_IDX = "WSDI,Rx5day,R95p,SDII" }
-args = "final final_pass1 results/v245_delta_final.npz results/v310_delta_final_J14.npz"
+module = "climx_emulator.inputs.compensation"
+args = "final_pass1 results/v245_delta_final.npz results/v310_delta_final_J14.npz WSDI,Rx5day,R95p,SDII"
 
 [step.pass2]
 module = "climx_emulator.chain"
 chain = true
-args = "--t_coh2 --tag final_pass2 --tgt_delta_file results/v310_delta_final_J14.npz --device {device} --blocks {blocks}"
+args = "--cool_nights --tag final_pass2 --target_changes results/v310_delta_final_J14.npz --device {device} --blocks {blocks}"
 
 [step.assemble]
-module = "climx_emulator.assemble_full"
+module = "climx_emulator.assemble"
 args = "final_pass2"
 
 # --- how the input files are made from the raw data ---------------------------------------------------------------------------
+# First convert each raw file: python -m climx_emulator.convert SCENARIO
 
 [step.forced_warming]
-module = "climx_emulator.make_G_forced"
+module = "climx_emulator.inputs.forced_warming"
 args = "results/G_forced_check.csv"
 
 [step.warming_correction]
-module = "climx_emulator.v295_annee_depart"
+module = "climx_emulator.inputs.warming_correction"
 args = ""
 
 [step.training_indices]
-# Indices of every training year on the full grid. Read by the five steps below.
+# Indices of every training year on the full grid. Read by the next five steps.
 module = "climx_emulator.chain"
 args = "--tag cv_ssp370_idx --holdout ssp370 --indices_only --device {device} --blocks {blocks}"
 
@@ -78,33 +78,32 @@ module = "climx_emulator.chain"
 args = "--tag cv_ssp126_idx --holdout ssp126 --indices_only --device {device} --blocks {blocks}"
 
 [step.rain_analogues]
-module = "climx_emulator.v104_pr_shrink_table"
-args = "o6c12_ana50 -0.0573 results/G_corr_o6c12.csv"
+module = "climx_emulator.inputs.rain_analogues"
+args = "results/pr_shrink_o6c12_ana50.npz -0.0573 results/G_corr_o6c12.csv"
 
 [step.regime_weights]
-module = "climx_emulator.v168_regime_weights"
+module = "climx_emulator.inputs.regime_weights"
 args = ""
 
 [step.target_window]
-module = "climx_emulator.v218_delta"
-args = "final"
+module = "climx_emulator.inputs.target_changes"
+args = "window -0.0573 results/G_corr_o6c12.csv"
 
 [step.rain_pooling]
-# Reads results/v219_delta_final.npz: no script writes that file; its rain part equals results/v218_delta_final.npz.
-module = "climx_emulator.v243_delta_final"
-args = ""
+module = "climx_emulator.inputs.target_changes"
+args = "pooling -0.0573 results/G_corr_o6c12.csv"
 
 [step.initial_state]
-module = "climx_emulator.v245_delta"
-args = "final"
+module = "climx_emulator.inputs.target_changes"
+args = "memory -0.0573 results/G_corr_o6c12.csv"
 
 [step.finetune_temperature]
-module = "climx_emulator.v144_ft_transport"
-args = "--held final --out results/v144_final --steps 2000 --device {device}"
+module = "climx_emulator.inputs.finetune_tabicl"
+args = "temperature --out results/v144_final --device {device}"
 
 [step.finetune_rain]
-module = "climx_emulator.v183_ft_pr"
-args = "--held final --out results/v183_final --steps 2000 --device {device}"
+module = "climx_emulator.inputs.finetune_tabicl"
+args = "rain --out results/v183_final --device {device}"
 
 # --- files the two passes read ------------------------------------------------------------------------------------------------
 # `bundled` files are in recipes/inputs and are copied under CLIMX_ROOT by run_recipe when missing.

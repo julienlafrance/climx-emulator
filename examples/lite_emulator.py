@@ -3,7 +3,7 @@
 Training data: historical, ssp126, ssp585. The chain gets ssp370 only through its forcings: its warming level G comes from a
 regression refitted without ssp370. The truth is the official (xclim) indices of the ssp370 daily fields.
 
-Usage: python examples/lite_emulator.py ROOT [chain options, e.g. --dither 8]
+Usage: python examples/lite_emulator.py ROOT [chain options, e.g. --members 8]
 """
 
 import json
@@ -19,7 +19,7 @@ import pandas as pd
 import xarray as xr
 
 from climx_emulator import official
-from climx_emulator.gpu_idx import INDEX_ORDER
+from climx_emulator.indices import INDEX_ORDER
 from climx_emulator.lite import PREFIX
 
 HERE = Path(__file__).resolve().parent
@@ -54,9 +54,9 @@ def main(root: Path, options: list[str]) -> None:
     lite = root / "data/lite"
     (root / "data/derived").mkdir(parents=True, exist_ok=True)
     for s in SCENARIOS:
-        run(root, "climx_emulator.etl_full", s, "4")
+        run(root, "climx_emulator.convert", s, "4")
     g_file = root / "data/derived/G_forced.csv"
-    run(root, "climx_emulator.make_G_forced", str(g_file), "ssp370")
+    run(root, "climx_emulator.inputs.forced_warming", str(g_file), "ssp370")
 
     block = root / "results/full_gpu/lite_ssp370/blk_00.npz"
     block.unlink(missing_ok=True)

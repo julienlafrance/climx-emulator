@@ -14,14 +14,15 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from climx_emulator.gpu_idx import INDEX_ORDER
+from climx_emulator.config import ROOT
+from climx_emulator.indices import INDEX_ORDER
 
 VARS = ["tas", "tasmax", "tasmin", "pr"]
 HISTORICAL = ["hist_train_1850_1931", "hist_train_1932_2014"]
 
 
 def add_to_path() -> None:
-    folder = Path(os.environ.get("CLIMX_OFFICIAL", "build/ClimX")).resolve()
+    folder = Path(os.environ.get("CLIMX_OFFICIAL", ROOT / "ClimX")).resolve()
     if not (folder / "rnNSE.py").exists():
         raise SystemExit(f"organisers' code not found in {folder}: run `make official` or set CLIMX_OFFICIAL")
     if str(folder) not in sys.path:
@@ -82,3 +83,12 @@ def score(truth: xr.Dataset, pred: xr.Dataset) -> dict[str, float]:
     p = pd.DataFrame({k: pred[k].values.reshape(-1) for k in INDEX_ORDER})
     out = {k: rnNSE.score(t[[k]], p[[k]], "row_id") for k in INDEX_ORDER}
     return out | {"all": rnNSE.score(t, p, "row_id")}
+
+
+def region_mask() -> tuple[np.ndarray, np.ndarray]:
+    """Region of each cell of the 192 x 288 grid (-1 over sea), flat, and the latitude of each cell."""
+    add_to_path()
+    import rnNSE
+
+    mask, lat = rnNSE._decode_mask()
+    return mask.reshape(-1), np.repeat(lat, mask.shape[1])

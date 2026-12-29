@@ -2,7 +2,7 @@
 
 import torch
 
-from climx_emulator import gpu_idx as GI
+from climx_emulator import indices as I
 
 
 def one_year(tas=283.15, tasmax=288.15, tasmin=278.15, pr=0.0, tx90=400.0, tn10=0.0, pr95=1e9):
@@ -13,9 +13,9 @@ def one_year(tas=283.15, tasmax=288.15, tasmin=278.15, pr=0.0, tx90=400.0, tn10=
 
     doy = torch.arange(365)
     thr = [torch.full((365, 1), v) for v in (tx90, tn10, pr95)]
-    fields = [series(tas), series(tasmax), series(tasmin), series(pr) / GI.MM_DAY]
-    out = GI.compute_indices(*fields, torch.full((365,), 2020), doy, *thr)[0, :, 0]
-    return dict(zip(GI.INDEX_ORDER, out.tolist(), strict=True))
+    fields = [series(tas), series(tasmax), series(tasmin), series(pr) / I.MM_DAY]
+    out = I.compute_indices(*fields, torch.full((365,), 2020), doy, *thr)[0, :, 0]
+    return dict(zip(I.INDEX_ORDER, out.tolist(), strict=True))
 
 
 def test_threshold_counts_are_strict():
@@ -64,19 +64,19 @@ def test_rain():
 def test_five_day_rain_crosses_new_year():
     """Like xclim, the 5-day window ending on 1 January reaches back into the previous year."""
     pr = torch.zeros(730, 1)
-    pr[363:366] = 10.0 / GI.MM_DAY
+    pr[363:366] = 10.0 / I.MM_DAY
     t = torch.full((730, 1), 280.0)
     year = torch.arange(730) // 365 + 2000
     thr = [torch.full((365, 1), v) for v in (400.0, 0.0, 1e9)]
-    out = GI.compute_indices(t, t, t, pr, year, torch.arange(730) % 365, *thr)
-    assert torch.allclose(out[:, GI.INDEX_ORDER.index("Rx5day"), 0], torch.tensor([20.0, 30.0]))
+    out = I.compute_indices(t, t, t, pr, year, torch.arange(730) % 365, *thr)
+    assert torch.allclose(out[:, I.INDEX_ORDER.index("Rx5day"), 0], torch.tensor([20.0, 30.0]))
 
 
 def test_cell_score():
     truth = torch.tensor([1.0, 2.0, 3.0])[:, None, None]
-    assert GI.cell_nnse(truth, truth).item() == 1
-    assert abs(GI.cell_nnse(truth, torch.full_like(truth, 2.0)).item()) < 1e-6  # the true mean scores 0
-    assert torch.isnan(GI.cell_nnse(torch.ones(3, 1, 1), truth)).item()  # constant truth: not scored
+    assert I.cell_nnse(truth, truth).item() == 1
+    assert abs(I.cell_nnse(truth, torch.full_like(truth, 2.0)).item()) < 1e-6  # the true mean scores 0
+    assert torch.isnan(I.cell_nnse(torch.ones(3, 1, 1), truth)).item()  # constant truth: not scored
 
 
 def test_least_squares_use_the_repeatable_driver(monkeypatch):
@@ -91,5 +91,5 @@ def test_least_squares_use_the_repeatable_driver(monkeypatch):
         return solve(a, b, **options)
 
     monkeypatch.setattr(torch.linalg, "lstsq", spy)
-    GI.fit_quadratic(torch.linspace(287, 291, 50), torch.ones(50, 2))
+    I.fit_quadratic(torch.linspace(287, 291, 50), torch.ones(50, 2))
     assert drivers == ["gels"]

@@ -4,7 +4,7 @@
 ROOT ?= build/lite
 CLIMX_OFFICIAL ?= $(CURDIR)/build/ClimX
 # Lighter than the recipe (64 members, 400 extra repair iterations). `make demo-emulator OPTIONS=` runs the recipe values.
-OPTIONS ?= --dither 4 --spell_iters2 0
+OPTIONS ?= --members 4 --spell_iterations 0
 OFFICIAL_URL ?= https://github.com/IPL-UV/ClimX.git
 OFFICIAL_COMMIT := 11fe7f123ac02c99e889465fb7f6e96424a25748
 export CLIMX_OFFICIAL

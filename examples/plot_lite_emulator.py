@@ -13,7 +13,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from climx_emulator.gpu_idx import INDEX_ORDER
+from climx_emulator.indices import INDEX_ORDER
 
 INK, MUTED, GRID = "#191919", "#666666", "#e4e4e4"
 SERIES = {"emulator": "#257de0", "quadratic in G": "#f47230"}
