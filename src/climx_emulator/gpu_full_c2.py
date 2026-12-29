@@ -122,9 +122,7 @@ def parse() -> argparse.Namespace:
     p.add_argument("--shift_rule_file", default="", help="v172 : npz WQ, WH (9, 55296) poids par (indice, case) des cibles décalées h = --shift_qh et h = --shift_qh2 (remplace --tgt_shift_w ; indices idx)")
     p.add_argument("--dump_tgt_parts", action="store_true", help="v176 (CV) : écrit parts_NN.npz (base T, base GSL, cibles décalées h et h2, vérité) des années tenues et saute l'optimisation")
     p.add_argument("--shift_qmix_file", default="", help="v168 : npz w (55296,) poids par case de la cible à --shift_qh2 (0 = inchangé)")
-    p.add_argument("--tgt_emu", default="", help="chemin (relatif à ROOT) des cartes d'indices émulées (86, 15, 192, 288) pour les années cibles")
     p.add_argument("--shift_emu", action="store_true", help="avec --shift_qdm_idx : quantiles mensuels émulés par l'U-Net v51 (results/v51_qemu_all_*) au lieu du linéaire en G")
-    p.add_argument("--tgt_emu_idx", default="TXx,TNn"); p.add_argument("--tgt_emu_w", type=float, default=0.33)
     p.add_argument("--shift_noscale", action="store_true")
     p.add_argument("--shift_pr", type=float, default=0.0, help="poids de la cible décalée pour la pluie (ratio mensuel)")
     p.add_argument("--sat_freq", type=float, default=0.0,
@@ -575,24 +573,12 @@ def main() -> None:
                 out = (1.0 - shiftWG) * out + shiftWG * shiftT(G_t)[:, GI.INDEX_ORDER.index("GSL")]
             return out
 
-        emuT = None
-        if args.tgt_emu:
-            # cartes d'indices émulées (U-Net spatial v49, prédiction des 86 années cibles) mélangées aux cibles T par indice
-            E_ = np.load(ROOT / args.tgt_emu, mmap_mode="r")  # (86, 15, 192, 288)
-            emuT = tt(np.ascontiguousarray(E_[:, :, a:b, :]).reshape(86, 15, C), torch.float32)[:, kT8]
-            EMU_IDX = set(filter(None, args.tgt_emu_idx.split(",")))
-            emuW = torch.tensor([args.tgt_emu_w if n_ in EMU_IDX else 0.0 for n_ in GO.T_ORDER], device=dev)[None, :, None]
-            if blk == s0:
-                print(f"    cibles émulées ({args.tgt_emu}) : poids {args.tgt_emu_w} sur {sorted(EMU_IDX)}", flush=True)
-
         def tgt_T(G_t):
             out = tgt_T_base(G_t)
             if RULE is not None:
                 out = (1.0 - RULE[0] - RULE[1]) * out + RULE[0] * shiftT(G_t)[:, kT8] + RULE[1] * shiftT(G_t, second=True)[:, kT8]
             elif shiftT is not None and args.tgt_shift > 0:
                 out = (1.0 - shiftW) * out + shiftW * shiftT(G_t)[:, kT8]
-            if emuT is not None and len(G_t) == 86:  # années cibles seulement (pas les années d'entraînement de la confiance / mémoire)
-                out = (1.0 - emuW) * out + emuW * emuT
             return out
 
         def tgt_T_base(G_t):
