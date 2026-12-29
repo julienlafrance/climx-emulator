@@ -148,8 +148,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--ic_mem", type=float, default=0.0,
                    help="mémoire de l'état initial : cibles 2015-2017 += ρ·(1, ½, ¼)·résidu commun des SSP d'entraînement")
     p.add_argument("--ic_idx", default="FD,SU,TR,GSL,TXx,TNn,WSDI", help="indices concernés par --ic_mem")
-    p.add_argument("--tgt_file", default="", help="npz (scripts_dev/v121_tabicl_targets.py) : cibles P (86, 15, 55296) remplaçant celles des indices --tgt_file_idx aux années cibles")
-    p.add_argument("--tgt_file_idx", default="FD,SU,TR,CSDI,Rx5day,CDD,CWD,R95p,SDII,R10mm", help="indices pris dans --tgt_file (exclure de --ns_idx)")
     p.add_argument("--tgt_delta_file", default="", help="v202 : npz D (86, 6, 55296) ajouté aux cibles PLUIE (ordre PR_ORDER) des années cibles, après la cible décalée et avant la correction NS (écart rang faible − LL, scripts_dev/v202_delta.py)")
     p.add_argument("--pr_shrink", default="", help="fichier npz (scripts_dev/v104_pr_shrink_table.py) : cible pluie analogue ZANA (86, 6, 55296) ; les cibles pluie des années cibles deviennent (1−λ)·quad + λ·ZANA sur les cases terre")
     p.add_argument("--pr_shrink_lam", type=float, default=0.25, help="λ du rétrécissement des cibles pluie (CV v102b : 0,25)")
@@ -245,12 +243,6 @@ def main() -> None:
     nblk = NLAT // args.rows
     tt = lambda a, dt=None: torch.as_tensor(a, device=dev, dtype=dt)  # noqa: E731
 
-    TGF = None; TGF_IDX = []
-    if args.tgt_file:
-        zT = np.load(ROOT / args.tgt_file if not args.tgt_file.startswith("/") else args.tgt_file)
-        assert str(zT["holdout"]) == (args.holdout or ""), f"--tgt_file pour holdout={zT['holdout']} mais --holdout={args.holdout}"
-        TGF_IDX = [GI.INDEX_ORDER.index(x) for x in filter(None, args.tgt_file_idx.split(","))]; TGF = zT["P"]
-        print(f"cibles externes : {args.tgt_file} pour {[GI.INDEX_ORDER[k] for k in TGF_IDX]}", flush=True)
     TGD = None; TGDT = None
     if args.tgt_delta_file:
         zD = np.load(ROOT / args.tgt_delta_file if not args.tgt_delta_file.startswith("/") else args.tgt_delta_file)
@@ -738,7 +730,6 @@ def main() -> None:
         loT_ = torch.tensor([0.0 if n_ not in ("TXx", "TNn") else -1e9 for n_ in GO.T_ORDER], device=dev)[None, :, None]; hiT_ = torch.tensor([365.0 if n_ not in ("TXx", "TNn") else 1e9 for n_ in GO.T_ORDER], device=dev)[None, :, None]
         hiP_ = torch.tensor([365.0 if n_ in ("CDD", "CWD", "R10mm") else 1e9 for n_ in GO.PR_ORDER], device=dev)[None, :, None]
         prS_blk = None
-        TGF_blk = None if TGF is None else tt(np.ascontiguousarray(TGF[:, TGF_IDX, a * NLON:b * NLON]), torch.float32)
         TGD_blk = None if TGD is None else torch.nan_to_num(tt(np.ascontiguousarray(TGD[:, :, a * NLON:b * NLON]), torch.float32), nan=0.0)
         TGDT_blk = None if TGDT is None else torch.nan_to_num(tt(np.ascontiguousarray(TGDT[:, :, a * NLON:b * NLON]), torch.float32), nan=0.0)
         if PRS is not None:
@@ -764,8 +755,6 @@ def main() -> None:
             if prS_blk is not None and len(G_t) == 86:  # années cibles : (1−λ)·quad + λ·cible analogue (cases terre)
                 za_ = prS_blk[1]; mix_ = (1.0 - args.pr_shrink_lam) * tg_all[:, kP] + args.pr_shrink_lam * za_
                 tg_all = tg_all.clone(); tg_all[:, kP] = torch.where(torch.isfinite(za_), mix_, tg_all[:, kP])
-            if TGF_blk is not None and len(G_t) == 86:  # cibles externes (TabICL) des indices sélectionnés, cases terre
-                tg_all = tg_all.clone(); tg_all[:, TGF_IDX] = torch.where(torch.isfinite(TGF_blk), TGF_blk, tg_all[:, TGF_IDX])
             tg = tg_all[:, kP].float()  # cibles pluie (ny, 6, C)
             if shiftT is not None and args.shift_pr > 0:
                 tg = (1.0 - args.shift_pr) * tg + args.shift_pr * shiftT(G_t)[:, kP]
