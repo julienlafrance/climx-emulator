@@ -1,0 +1,169 @@
+# Recipe of the final submission, at full resolution (192 x 288, 48 blocks of 4 latitude rows).
+#
+# Two passes of the chain. Pass 1 gives, for four indices, the gap between what the repaired daily fields deliver and what
+# they were asked for; `compensation` subtracts that gap from the targets; pass 2 is the submission.
+#
+# Run one step:   python -m climx_emulator.run_recipe recipes/final.toml pass2 --blocks 10:11:1 --device cuda:0
+# Print it only:  add --dry-run
+#
+# {blocks} is start:stop:step, {block_list} the same blocks separated by commas, {device} the torch device.
+# Paths are relative to CLIMX_ROOT.
+
+[common]
+# Options shared by both passes.
+options = """
+  --base_interp --pr_repair --pr_refine 120 --t_opt --t_trust --tgt_fit ssp
+  --t_force FD,SU,ID,TR,TXx,TNn,WSDI,CSDI --t_repair --t_rep_ext --gsl_repair --tgt_local 0.65 --sat_freq 0.9
+  --spell_repair --spell_iters2 400 --spell_K --ic_mem 0.5 --tgt_stack FD,ID,GSL,TXx,TNn,CSDI --gsl_build
+  --t_coh --dither 64 --pr_dither --pr_exact 2 --pr_exact_tol 0.03
+  --tgt_shift 0.25 --tgt_shift_idx SU,TR,GSL,TXx,TNn,WSDI,CSDI
+  --tgt_shift_w SU:1,TR:1,WSDI:1,TXx:0.5,TNn:0.75,GSL:0.5,CSDI:0.5 --tgt_shift_w_reg GSL:0.667,TXx:0.667
+  --shift_qdm_idx SU,TR,GSL,TXx,TNn,WSDI,CSDI --shift_qdm_fit ll --shift_qh_hi 1.5 --shift_qh_ramp 0.45,0.75
+  --shift_qh2 1.0 --shift_pr 0.5 --shift_pr_kant
+  --shift_hist 1980 --shift_hist_idx TXx,GSL --shift_hist_tab_idx TNn
+  --ns_skew 2 --ns_shrink_lam 0.5
+"""
+# Options that need files which exist only at full resolution.
+full_resolution_options = """
+  --G_corr results/G_corr_dep1945_final.csv
+  --pr_shrink results/pr_shrink_o6c12_ana50.npz --pr_shrink_lam 0.25
+  --shift_qmix_file results/v168_qmix_final.npz
+  --shift_tab_dir results/v150_tab_final --shift_tab_w 0.5 --shift_tab_idx SU,TR,TNn,CSDI
+  --shift_tab_pr_dir results/v183_tab_final --shift_tab_pr_w 0.5
+"""
+
+# --- the two passes ---------------------------------------------------------------------------------------------------------
+
+[step.quantiles_temperature]
+module = "climx_emulator.v150_tab_quantiles"
+args = """final {block_list} --ckpt results/v144_final/best.pt --out results/v150_tab_final --vars tasmax,tasmin
+  --device {device} --G_shift=-0.0573 --G_corr results/G_corr_o6c12.csv"""
+
+[step.quantiles_rain]
+module = "climx_emulator.v183_tab_pr_quantiles"
+args = """final {block_list} --ckpt results/v183_final/best.pt --out results/v183_tab_final
+  --device {device} --G_shift=-0.0573 --G_corr results/G_corr_o6c12.csv"""
+
+[step.pass1]
+module = "climx_emulator.gpu_full_w2"
+chain = true
+args = "--tag final_pass1 --tgt_delta_file results/v245_delta_final.npz --device {device} --blocks {blocks}"
+
+[step.compensation]
+module = "climx_emulator.v310_delta_compensation"
+env = { COMP_IDX = "WSDI,Rx5day,R95p,SDII" }
+args = "final final_pass1 results/v245_delta_final.npz results/v310_delta_final_J14.npz"
+
+[step.pass2]
+module = "climx_emulator.gpu_full_c2"
+chain = true
+args = "--t_coh2 --tag final_pass2 --tgt_delta_file results/v310_delta_final_J14.npz --device {device} --blocks {blocks}"
+
+[step.assemble]
+module = "climx_emulator.assemble_full"
+args = "final_pass2"
+
+# --- how the input files are made from the raw data ---------------------------------------------------------------------------
+
+[step.forced_warming]
+module = "climx_emulator.make_G_forced"
+args = "results/G_forced_check.csv"
+
+[step.warming_correction]
+module = "climx_emulator.v295_annee_depart"
+args = ""
+
+[step.training_indices]
+# Indices of every training year on the full grid. Read by the five steps below.
+module = "climx_emulator.gpu_full"
+args = "--tag cv_ssp370_idx --holdout ssp370 --tgt_fit ssp --save_train_idx --save_monthly --device {device} --blocks {blocks}"
+
+[step.training_indices_ssp126]
+module = "climx_emulator.gpu_full"
+args = "--tag cv_ssp126_idx --holdout ssp126 --tgt_fit ssp --save_train_idx --save_monthly --device {device} --blocks {blocks}"
+
+[step.rain_analogues]
+module = "climx_emulator.v104_pr_shrink_table"
+args = "o6c12_ana50 -0.0573 results/G_corr_o6c12.csv"
+
+[step.regime_weights]
+module = "climx_emulator.v168_regime_weights"
+args = ""
+
+[step.target_window]
+module = "climx_emulator.v218_delta"
+args = "final"
+
+[step.rain_pooling]
+# Reads results/v219_delta_final.npz: no script writes that file; its rain part equals results/v218_delta_final.npz.
+module = "climx_emulator.v243_delta_final"
+args = ""
+
+[step.initial_state]
+module = "climx_emulator.v245_delta"
+args = "final"
+
+[step.finetune_temperature]
+module = "climx_emulator.v144_ft_transport"
+args = "--held final --out results/v144_final --steps 2000 --device {device}"
+
+[step.finetune_rain]
+module = "climx_emulator.v183_ft_pr"
+args = "--held final --out results/v183_final --steps 2000 --device {device}"
+
+# --- files the two passes read ------------------------------------------------------------------------------------------------
+# `bundled` files are in recipes/inputs and are copied under CLIMX_ROOT by run_recipe when missing.
+
+[[file]]
+path = "data/derived/G_forced.csv"
+sha256 = "24b380ebef6b46fbb5fa10f97c0797d6a2db4f20cc52431f8e0ec4bdc3de56c0"
+bundled = true
+made_by = "forced_warming"
+
+[[file]]
+path = "results/G_corr_dep1945_final.csv"
+sha256 = "412d2c802f216c91cb0946510910f29a668519c84a53204101aaa511e21224dd"
+bundled = true
+made_by = "warming_correction"
+
+[[file]]
+path = "results/G_corr_o6c12.csv"
+sha256 = "35f00e8d0ef7a8dd30b53f0fd72785b69420e94fd29ae602363ae663ea1c2198"
+bundled = true
+made_by = ""
+
+[[file]]
+path = "results/v144_final/best.pt"
+bytes = 114302438
+sha256 = "b439316fc340e15b4c71f7056ad31f362b840f67e0f58060f3ba213154aa6c0a"
+made_by = "finetune_temperature"
+
+[[file]]
+path = "results/v183_final/best.pt"
+bytes = 114302438
+sha256 = "8456e90d077584943e72aee4f82707273228e73649bc4b3d8bbc68d3da4d0468"
+made_by = "finetune_rain"
+
+[[file]]
+path = "results/pr_shrink_o6c12_ana50.npz"
+bytes = 239637926
+sha256 = "f2751d4e7342855d89ee15f9c61b161a97c2599c47581cbd44d756ef25503197"
+made_by = "rain_analogues"
+
+[[file]]
+path = "results/v168_qmix_final.npz"
+bytes = 221440
+sha256 = "6e7ff813961d5d5ad5f7b49a64d05e3c93dda061842c3d055389d73b9d343669"
+made_by = "regime_weights"
+
+[[file]]
+path = "results/v245_delta_final.npz"
+bytes = 266306294
+sha256 = "26b83d5551752a603dd362900807827cfb9c8a13c35b67a71adc9fdf6f684424"
+made_by = "initial_state"
+
+[[file]]
+path = "results/v310_delta_final_J14.npz"
+bytes = 266306294
+sha256 = "b7bf0afef4263741a7eda9feddc1ec7aec9657616e4765e73b8131795b524082"
+made_by = "compensation"

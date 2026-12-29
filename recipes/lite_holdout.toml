@@ -1,0 +1,12 @@
+# The chain on the public 12 x 18 grid, ssp370 held out, on CPU: used by `make demo-emulator` and by the regression reference.
+#
+# It takes [common] of final.toml and drops [common].full_resolution_options:
+#   --pr_shrink, --shift_qmix_file, --tgt_delta_file   maps of 192 x 288 cells computed for ssp245
+#   --shift_tab_dir, --shift_tab_pr_dir                TabICL quantiles, made per full-resolution block on a GPU
+#   --G_corr                                           a correction of the warming level of ssp245, not of ssp370
+base = "final.toml"
+
+[step.emulate]
+module = "climx_emulator.gpu_full_c2"
+chain = true
+args = "--t_coh2 --tag lite_ssp370 --holdout ssp370 --rows 12 --blocks 0:1:1 --device {device}"
