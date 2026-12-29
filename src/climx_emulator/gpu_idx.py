@@ -4,6 +4,7 @@ Port de fastidx.py (validé contre xclim) ; validé contre fastidx par v9_valide
 Conventions : tableaux journaliers (T, C) float32 ; years (T,) int ; doy (T,) int 0..364 ; month (T,) int 0..11.
 Seuils (365, C). Indices → (n_years, 15, C) dans l'ordre INDEX_ORDER.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -12,8 +13,10 @@ import torch
 INDEX_ORDER = ["FD", "SU", "ID", "TR", "GSL", "TXx", "TNn", "WSDI", "CSDI", "Rx5day", "CDD", "CWD", "R95p", "SDII", "R10mm"]
 MM_DAY = 86400.0
 WET = 1.0
-GROUP = {"T": ["FD", "SU", "ID", "TR", "GSL", "TXx", "TNn", "WSDI", "CSDI"],
-         "P": ["Rx5day", "CDD", "CWD", "R95p", "SDII", "R10mm"]}
+GROUP = {
+    "T": ["FD", "SU", "ID", "TR", "GSL", "TXx", "TNn", "WSDI", "CSDI"],
+    "P": ["Rx5day", "CDD", "CWD", "R95p", "SDII", "R10mm"],
+}
 VAR_GROUP = {"tas": "T", "tasmax": "T", "tasmin": "T", "pr": "P"}
 VARS = ["tas", "tasmax", "tasmin", "pr"]
 
@@ -75,7 +78,7 @@ def percentile_doy(x: torch.Tensor, doy: torch.Tensor, per: float, window: int =
     h = window // 2
     pad = torch.full((h, C), float("nan"), device=x.device, dtype=x.dtype)
     xp = torch.cat([pad, x, pad], 0)
-    win = torch.stack([xp[k:k + T] for k in range(window)], 0)  # (window, T, C)
+    win = torch.stack([xp[k : k + T] for k in range(window)], 0)  # (window, T, C)
     out = torch.empty((365, C), device=x.device, dtype=torch.float64)
     p = per / 100.0
     for d in range(365):
@@ -123,7 +126,9 @@ def compute_indices(tas, tasmax, tasmin, pr, years: torch.Tensor, doy: torch.Ten
         out[i, 12] = torch.where(P > thr_pr[m], P, torch.zeros_like(P)).sum(0)
         wet = P >= WET
         cnt = wet.sum(0)
-        out[i, 13] = torch.where(cnt > 0, torch.where(wet, P, torch.zeros_like(P)).sum(0) / cnt.clamp(min=1), torch.zeros_like(cnt, dtype=P.dtype))
+        out[i, 13] = torch.where(
+            cnt > 0, torch.where(wet, P, torch.zeros_like(P)).sum(0) / cnt.clamp(min=1), torch.zeros_like(cnt, dtype=P.dtype)
+        )
         out[i, 14] = (P >= 10.0).sum(0)
     return out
 
@@ -139,7 +144,7 @@ def monthly_means(x: torch.Tensor, year_idx: torch.Tensor, month: torch.Tensor, 
 
 
 _MONTH_LEN = torch.tensor([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], dtype=torch.float32)
-_MONTH_MID = (torch.cumsum(_MONTH_LEN, 0) - _MONTH_LEN / 2 - 0.5)  # doy (0-based) du milieu de chaque mois, noleap
+_MONTH_MID = torch.cumsum(_MONTH_LEN, 0) - _MONTH_LEN / 2 - 0.5  # doy (0-based) du milieu de chaque mois, noleap
 
 
 def daily_base(M: torch.Tensor, year_idx: torch.Tensor, month: torch.Tensor, doy: torch.Tensor, interp: bool) -> torch.Tensor:
@@ -152,15 +157,24 @@ def daily_base(M: torch.Tensor, year_idx: torch.Tensor, month: torch.Tensor, doy
     # mois précédent/suivant au sens des milieux : m0 = dernier milieu ≤ d (Déc de l'année si d < mid[0])
     m0 = (torch.searchsorted(mid, d, right=True) - 1) % 12
     m1 = (m0 + 1) % 12
-    a = mid[m0]; b = mid[m1]
+    a = mid[m0]
+    b = mid[m1]
     span = torch.where(b > a, b - a, b - a + 365.0)
     dd = torch.where(d >= a, d - a, d - a + 365.0)
     w = (dd / span).clamp(0, 1)[:, None]
     return (1 - w) * M[year_idx, m0] + w * M[year_idx, m1]
 
 
-def templates(x: torch.Tensor, M: torch.Tensor, year_idx: torch.Tensor, month: torch.Tensor, doy: torch.Tensor,
-              ny: int, ratio: bool, interp: bool = False) -> torch.Tensor:
+def templates(
+    x: torch.Tensor,
+    M: torch.Tensor,
+    year_idx: torch.Tensor,
+    month: torch.Tensor,
+    doy: torch.Tensor,
+    ny: int,
+    ratio: bool,
+    interp: bool = False,
+) -> torch.Tensor:
     """(ny, 365, C) anomalies (x − M) ou ratios (x / M) journaliers ; jour manquant (année tronquée) → report."""
     base = daily_base(M, year_idx, month, doy, interp)
     val = torch.where(base > 0, x / base.clamp(min=1e-30), torch.zeros_like(x)) if ratio else x - base
@@ -193,8 +207,16 @@ def predict_monthly(coef: torch.Tensor, G: torch.Tensor) -> torch.Tensor:
     return predict_quadratic(G=G, coef=coef.reshape(3, -1)).reshape(len(G), coef.shape[1], coef.shape[2]).to(torch.float32)
 
 
-def reconstruct(coef: dict, G_t: torch.Tensor, tmpl: dict, sel: dict, year_idx: torch.Tensor, month: torch.Tensor,
-                doy: torch.Tensor, interp: bool = False) -> dict:
+def reconstruct(
+    coef: dict,
+    G_t: torch.Tensor,
+    tmpl: dict,
+    sel: dict,
+    year_idx: torch.Tensor,
+    month: torch.Tensor,
+    doy: torch.Tensor,
+    interp: bool = False,
+) -> dict:
     """Champs journaliers (T, C) : M̂(mois, G_t) + anomalies du gabarit sélectionné (tas*), max(M̂,0)·ratios (pr).
     sel : var → (C,) indice d'année gabarit dans tmpl[var] (ny, 365, C)."""
     C = tmpl["tas"].shape[2]

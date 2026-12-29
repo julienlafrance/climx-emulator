@@ -7,6 +7,7 @@ donneuse Q(G_y*) et déplacé au même niveau des quantiles ajustés de l'année
    additif  x' = x + [Q_u(G_t) − Q_u(G_y*)]   (température) ;   multiplicatif x' = x·Q_u(G_t)/Q_u(G_y*) (pluie, garde sec).
 Au-delà des niveaux extrêmes, le delta du bord s'applique.
 """
+
 from __future__ import annotations
 
 import torch
@@ -36,13 +37,15 @@ def monthly_quantiles(x: torch.Tensor, year_idx: torch.Tensor, month: torch.Tens
         hi = torch.minimum(lo + 1, (cnt[:, None, :] - 1).clamp(min=0))
         lo = torch.minimum(lo, hi)
         fr = (posq - lo.float()).clamp(0, 1)
-        g_lo = torch.gather(s, 1, lo); g_hi = torch.gather(s, 1, hi)
+        g_lo = torch.gather(s, 1, lo)
+        g_hi = torch.gather(s, 1, hi)
         out[:, m] = g_lo + fr * (g_hi - g_lo)
     return out
 
 
-def map_sequence(x: torch.Tensor, month: torch.Tensor, doy_pos_year: torch.Tensor, Q_src: torch.Tensor, Q_tgt: torch.Tensor,
-                 mult: bool) -> torch.Tensor:
+def map_sequence(
+    x: torch.Tensor, month: torch.Tensor, doy_pos_year: torch.Tensor, Q_src: torch.Tensor, Q_tgt: torch.Tensor, mult: bool
+) -> torch.Tensor:
     """x (T, C) jours du gabarit déjà alignés sur l'axe cible ; Q_src (T, L, C) quantiles ajustés de l'année donneuse
     pour chaque jour ; Q_tgt (T, L, C) quantiles cibles ; → x' (T, C)."""
     L = Q_src.shape[1]
@@ -55,7 +58,8 @@ def map_sequence(x: torch.Tensor, month: torch.Tensor, doy_pos_year: torch.Tenso
     w = ((xs - q0) / (q1 - q0).clamp(min=EPS)).clamp(0, 1)
     inside = (k >= 0) & (k <= L - 2)
     if mult:
-        r0 = t0 / q0.clamp(min=EPS); r1 = t1 / q1.clamp(min=EPS)
+        r0 = t0 / q0.clamp(min=EPS)
+        r1 = t1 / q1.clamp(min=EPS)
         ratio = (1 - w) * r0 + w * r1
         edge = torch.where(k < 0, t0 / q0.clamp(min=EPS), t1 / q1.clamp(min=EPS))
         ratio = torch.where(inside, ratio, edge)

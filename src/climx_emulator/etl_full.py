@@ -4,6 +4,7 @@ en UNE passe séquentielle en temps, parallélisée par tranches temporelles (ch
 Sortie : data/full_np/<scn>/{tas,tasmax,tasmin,pr}.npy + time.npz (year, month, doy, day) + DONE
 Usage : etl_full.py <scn> [n_workers]      scn ∈ historical_1850_1931, historical_1932_2014, ssp126, ssp370, ssp585
 """
+
 from __future__ import annotations
 
 import sys
@@ -34,7 +35,8 @@ def worker(args):
     for v in VARS:
         mm = np.load(out / f"{v}.npy", mmap_mode="r+")
         mm[t0:t1] = nc.variables[v][0, t0:t1, :, :].astype(np.float32)
-        mm.flush(); del mm
+        mm.flush()
+        del mm
     nc.close()
     return t0, t1
 
@@ -46,17 +48,26 @@ def main() -> None:
     out = ROOT / "data/full_np" / scn
     out.mkdir(parents=True, exist_ok=True)
     if (out / "DONE").exists():
-        print(f"{scn}: déjà fait"); return
+        print(f"{scn}: déjà fait")
+        return
     nc = netCDF4.Dataset(src, "r")
     T, nlat, nlon = len(nc.dimensions["time"]), len(nc.dimensions["lat"]), len(nc.dimensions["lon"])
     # axe temps (noleap) : décodage via netCDF4.num2date
     tv = nc.variables["time"]
     dates = netCDF4.num2date(tv[:], tv.units, getattr(tv, "calendar", "noleap"))
-    year = np.array([d.year for d in dates], int); month = np.array([d.month for d in dates], int)
+    year = np.array([d.year for d in dates], int)
+    month = np.array([d.month for d in dates], int)
     day = np.array([d.day for d in dates], int)
     doy = np.array([d.timetuple().tm_yday if hasattr(d, "timetuple") else d.dayofyr for d in dates], int)
-    np.savez(out / "time.npz", year=year, month=month - 1, doy=doy - 1, day=day,
-             lat=nc.variables["lat"][:].astype(np.float64), lon=nc.variables["lon"][:].astype(np.float64))
+    np.savez(
+        out / "time.npz",
+        year=year,
+        month=month - 1,
+        doy=doy - 1,
+        day=day,
+        lat=nc.variables["lat"][:].astype(np.float64),
+        lon=nc.variables["lon"][:].astype(np.float64),
+    )
     nc.close()
     for v in VARS:
         np.lib.format.open_memmap(out / f"{v}.npy", mode="w+", dtype=np.float32, shape=(T, nlat, nlon))
@@ -65,7 +76,7 @@ def main() -> None:
     with Pool(n_workers) as pool:
         for i, (t0, t1) in enumerate(pool.imap_unordered(worker, tasks)):
             if i % 10 == 0:
-                print(f"  {i+1}/{len(tasks)} tranches", flush=True)
+                print(f"  {i + 1}/{len(tasks)} tranches", flush=True)
     # contrôle : pas de NaN, plages plausibles
     for v in VARS:
         mm = np.load(out / f"{v}.npy", mmap_mode="r")

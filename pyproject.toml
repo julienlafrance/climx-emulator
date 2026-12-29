@@ -45,19 +45,11 @@ torch = { index = "pytorch-cpu" }
 [tool.ruff]
 line-length = 128
 src = ["src", "tests"]
-# Numerical core imported as is from the competition repository. It must stay byte-comparable until a full-resolution GPU
-# reference exists, so it is neither linted nor reformatted yet.
-extend-exclude = [
-  "src/climx_emulator/gpu_*.py",
-  "src/climx_emulator/v[0-9]*.py",
-  "src/climx_emulator/cvfold_common.py",
-  "src/climx_emulator/etl_full.py",
-  "src/climx_emulator/assemble_full.py",
-  "src/climx_emulator/make_G_forced.py",
-]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+# Formatted, but not linted yet: long French comments and closures that the next changes remove.
+exclude = ["src/climx_emulator/gpu_*.py", "src/climx_emulator/v[0-9]*.py", "src/climx_emulator/cvfold_common.py", "src/climx_emulator/etl_full.py", "src/climx_emulator/assemble_full.py", "src/climx_emulator/make_G_forced.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
