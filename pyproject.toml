@@ -39,7 +39,7 @@ explicit = true
 torch = { index = "pytorch-cpu" }
 
 [tool.ruff]
-line-length = 110
+line-length = 128
 src = ["src", "tests"]
 # Numerical core imported as is from the competition repository. It must stay byte-comparable until a full-resolution GPU
 # reference exists, so it is neither linted nor reformatted yet.
