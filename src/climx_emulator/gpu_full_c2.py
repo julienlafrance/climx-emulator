@@ -122,8 +122,6 @@ def parse() -> argparse.Namespace:
     p.add_argument("--tgt_delta_file", default="", help="v202 : npz D (86, 6, 55296) ajouté aux cibles PLUIE (ordre PR_ORDER) des années cibles, après la cible décalée et avant la correction NS (écart rang faible − LL, scripts_dev/v202_delta.py)")
     p.add_argument("--pr_shrink", default="", help="fichier npz (scripts_dev/v104_pr_shrink_table.py) : cible pluie analogue ZANA (86, 6, 55296) ; les cibles pluie des années cibles deviennent (1−λ)·quad + λ·ZANA sur les cases terre")
     p.add_argument("--pr_shrink_lam", type=float, default=0.25, help="λ du rétrécissement des cibles pluie (CV v102b : 0,25)")
-    p.add_argument("--pr_tgt", default="quad", choices=["quad", "lin", "ll"], help="cibles pluie : quadratique en G (défaut), linéaire en G sur toutes les années (v80), ou local-linéaire h=--pr_h K sur toutes les années (v79/v89, robuste)")
-    p.add_argument("--pr_h", type=float, default=1.5, help="bande passante (K) du LL des cibles pluie (--pr_tgt ll)")
     p.add_argument("--dither", type=int, default=0,
                    help="K>1 : moyenne des indices de K membres, réparations discrètes vers ⌊cible + (m+½)/K⌋ (optimisation continue commune)")
     p.add_argument("--tgt_stack", default="",
@@ -266,15 +264,6 @@ def main() -> None:
         # cibles : cY (toutes années) sert aux candidats, à la pluie et aux σ ; cYT (--tgt_fit) ne sert qu'aux cibles
         # température et à leur carte de confiance (le fit SSP-seul dégradait légèrement CDD/Rx5day)
         cY = GI.fit_quadratic(Gtr, Y.reshape(n, -1))
-        cYlin = torch.linalg.lstsq(torch.stack([torch.ones_like(Gtr), Gtr], 1).to(torch.float64), Y.reshape(n, -1).to(torch.float64)).solution if args.pr_tgt == "lin" else None  # (2, 15·C) cibles pluie linéaires en G, toutes années
-        pr_lin = lambda G_t: (torch.stack([torch.ones_like(G_t), G_t], 1).to(torch.float64) @ cYlin).reshape(len(G_t), 15, C).float()  # noqa: E731
-        def pr_ll(G_t):
-            """cibles pluie par régression locale linéaire en G (noyau gaussien h=args.pr_h) sur TOUTES les années d'entraînement → (ny, 15, C)"""
-            Gf = Gtr.to(torch.float64); Gq = G_t.to(torch.float64); dG = Gf[None, :] - Gq[:, None]; wk = torch.exp(-0.5 * (dG / args.pr_h) ** 2)
-            S0, S1, S2 = wk.sum(1, keepdim=True), (wk * dG).sum(1, keepdim=True), (wk * dG ** 2).sum(1, keepdim=True)
-            Lm = wk * (S2 - dG * S1) / (S0 * S2 - S1 ** 2).clamp(min=1e-12)
-            return (Lm @ Y.reshape(n, -1).to(torch.float64)).reshape(len(G_t), 15, C).float()
-        pr_tgt_fn = pr_lin if args.pr_tgt == "lin" else (pr_ll if args.pr_tgt == "ll" else None)
         cYT = GI.fit_quadratic(Gtr[fit_rows], Y[fit_rows].reshape(int(fit_rows.sum()), -1)) if not bool(fit_rows.all()) else cY
         res = (Y.reshape(n, -1).to(torch.float64) - GI.predict_quadratic(cY, Gtr)).reshape(n, 15, C)
         s2 = (res**2).sum(0) / max(n - 3, 1)
@@ -506,7 +495,6 @@ def main() -> None:
             """Cibles (ny, 15, C) : quadratique, ou mélange avec l'espérance Monte-Carlo sur les K meilleurs gabarits."""
             q = GI.predict_quadratic(cY, G_t).reshape(len(G_t), 15, C).float()
             q[:, kT8] = tgt_T(G_t)
-            if pr_tgt_fn is not None: q[:, kP] = pr_tgt_fn(G_t)[:, kP]
             return q
 
         if args.t_trust:
@@ -571,7 +559,6 @@ def main() -> None:
                 return xs
             tg_all = GI.predict_quadratic(cY, G_t).reshape(len(G_t), 15, C).float()
             tg_all[:, kT8] = tgt_T(G_t)
-            if pr_tgt_fn is not None: tg_all[:, kP] = pr_tgt_fn(G_t)[:, kP]
             if prS_blk is not None and len(G_t) == 86:  # années cibles : (1−λ)·quad + λ·cible analogue (cases terre)
                 za_ = prS_blk[1]; mix_ = (1.0 - args.pr_shrink_lam) * tg_all[:, kP] + args.pr_shrink_lam * za_
                 tg_all = tg_all.clone(); tg_all[:, kP] = torch.where(torch.isfinite(za_), mix_, tg_all[:, kP])
