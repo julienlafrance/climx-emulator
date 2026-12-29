@@ -259,75 +259,99 @@ def _bounds(names: list[str], device: torch.device) -> tuple[torch.Tensor, torch
     return tuple(torch.tensor(x, device=device)[None, :, None] for x in (low, high))
 
 
-def build_targets(
-    training: Training, target: Period, sigma: torch.Tensor, block: int, opt: argparse.Namespace, maps: Maps
-) -> Targets:
-    device = training.warming.device
-    response = ForcedResponse(training, _names(opt.averaged), opt.bandwidth)
-    transported = transported_targets(training, target, block, opt, maps)
-    weight = {names[0]: _transport_weights(names, opt, maps.regime, device) for names in (T_ORDER, ["GSL"])}
+class Response:
+    """Expected temperature indices at a given G: regressions mixed with the transported training years."""
 
-    def temperature(warming: torch.Tensor) -> torch.Tensor:
-        w = weight[T_ORDER[0]]
-        return (1.0 - w) * response.temperature(warming) + w * transported(warming)[:, T_ROWS]
+    def __init__(self, forced: ForcedResponse, transported: IndexFunction, opt: argparse.Namespace, maps: Maps):
+        device = forced.warming.device
+        self.forced, self.transported = forced, transported
+        self.weight = _transport_weights(T_ORDER, opt, maps.regime, device)
+        self.season_weight = _transport_weights(["GSL"], opt, maps.regime, device)[0]
 
-    def growing_season(warming: torch.Tensor) -> torch.Tensor:
-        w = weight["GSL"][0]
-        return (1.0 - w) * response.growing_season(warming) + w * transported(warming)[:, GSL]
+    def temperature(self, warming: torch.Tensor) -> torch.Tensor:
+        w = self.weight
+        return (1.0 - w) * self.forced.temperature(warming) + w * self.transported(warming)[:, T_ROWS]
 
-    rain = response.quadratic(target.warming).float()[:, PR_ROWS]
+    def growing_season(self, warming: torch.Tensor) -> torch.Tensor:
+        w = self.season_weight
+        return (1.0 - w) * self.forced.growing_season(warming) + w * self.transported(warming)[:, GSL]
+
+
+def rain_target(response: Response, warming: torch.Tensor, opt: argparse.Namespace, maps: Maps) -> torch.Tensor:
+    """(years, 6, cells)"""
+    rain = response.forced.quadratic(warming).float()[:, PR_ROWS]
     if maps.rain_analogue is not None:
         mixed = (1.0 - opt.rain_analogues_weight) * rain + opt.rain_analogues_weight * maps.rain_analogue
         rain = torch.where(torch.isfinite(maps.rain_analogue), mixed, rain)
-    rain = (1.0 - opt.transport_weight_rain) * rain + opt.transport_weight_rain * transported(target.warming)[:, PR_ROWS]
+    return (1.0 - opt.transport_weight_rain) * rain + opt.transport_weight_rain * response.transported(warming)[:, PR_ROWS]
 
-    # initial state: what the training scenarios have in common in their first three years, beyond the forced response
-    first = [
-        torch.arange(training.rows(name).start, training.rows(name).start + 3, device=device) for name in training.projections
-    ]
+
+def initial_state(training: Training, response: Response, opt: argparse.Namespace) -> tuple[torch.Tensor, torch.Tensor]:
+    """What the training scenarios have in common in 2015-2017 beyond the expected indices: (3, 8, cells) and (3, cells).
+
+    All scenarios continue the same historical run, so their first years share its internal variability."""
+    device = training.warming.device
+    names = _names(opt.memory_indices)
+    warm, season = [], []
+    for name in training.projections:
+        start = training.rows(name).start
+        rows = torch.arange(start, start + len(MEMORY_DECAY), device=device)
+        warm.append(training.indices[rows][:, T_ROWS].float() - response.temperature(training.warming[rows]))
+        season.append(training.indices[rows][:, GSL].float() - response.growing_season(training.warming[rows]))
     decay = (opt.memory * torch.tensor(MEMORY_DECAY, device=device))[:, None, None]
-    remembered = torch.tensor([float(n in _names(opt.memory_indices)) for n in T_ORDER], device=device)[None, :, None]
-    common = torch.stack([training.indices[r][:, T_ROWS].float() - temperature(training.warming[r]) for r in first]).mean(0)
-    common_season = torch.stack(
-        [training.indices[r][:, GSL].float() - growing_season(training.warming[r]) for r in first]
-    ).mean(0)
-    warm, season = temperature(target.warming).clone(), growing_season(target.warming).clone()
-    warm[:3] += common * decay * remembered
-    season[:3] += common_season * decay[:, 0] * float("GSL" in _names(opt.memory_indices))
+    concerned = torch.tensor([float(n in names) for n in T_ORDER], device=device)[None, :, None]
+    return torch.stack(warm).mean(0) * decay * concerned, torch.stack(season).mean(0) * decay[:, 0] * float("GSL" in names)
 
+
+def occurrence(training: Training) -> tuple[torch.Tensor, torch.Tensor]:
+    """Over the full projected years: share at 365 days, (15, cells), and mean of FD and SU where not zero, (2, cells)."""
+    years = training.indices[training.projection_rows(skip_last=1)]
+    counts = years[:, [I.INDEX_ORDER.index("FD"), I.INDEX_ORDER.index("SU")]].float()
+    positive = (counts > 0.5).float()
+    mean = (counts * positive).sum(0) / positive.sum(0).clamp(min=1.0)
+    mean = torch.where(positive.sum(0) > 0, mean, torch.ones_like(mean)).clamp(min=1.0)
+    return (years >= 364.999).float().mean(0), mean
+
+
+def build_targets(
+    training: Training, target: Period, sigma: torch.Tensor, block: int, opt: argparse.Namespace, maps: Maps
+) -> Targets:
+    """sigma: residual standard deviation of the training years around their quadratic fit, (15, cells)."""
+    device = training.warming.device
+    forced = ForcedResponse(training, _names(opt.averaged), opt.bandwidth)
+    response = Response(forced, transported_targets(training, target, block, opt, maps), opt, maps)
     t_low, t_high = _bounds(T_ORDER, device)
+    g_low, g_high = _bounds(["GSL"], device)
     p_low, p_high = _bounds(PR_ORDER, device)
+
+    warm, season = response.temperature(target.warming).clone(), response.growing_season(target.warming).clone()
+    rain = rain_target(response, target.warming, opt, maps)
+    shared_warm, shared_season = initial_state(training, response, opt)
+    warm[: len(shared_warm)] += shared_warm
+    season[: len(shared_season)] += shared_season
     if maps.rain_change is not None:
         rain = torch.minimum(torch.clamp(rain + maps.rain_change, min=0.0), p_high)
     if maps.temperature_change is not None:
         warm = torch.minimum(torch.maximum(warm + maps.temperature_change, t_low), t_high)
 
+    # correction for the score, from the residuals of the training years around the forced response
     query, h = target.warming.to(torch.float64), opt.bandwidth
-    projected = training.projection_rows()
-    left = training.indices[projected].to(torch.float64) - response.local_linear(response.warming, h).to(torch.float64)
-    variance, third = residual_moments(query, response.warming, left, h)
-    left_rain = training.indices.to(torch.float64) - response.quadratic(training.warming).to(torch.float64)
-    rain_variance, rain_third = residual_moments(query, training.warming.to(torch.float64), left_rain, h)
+    left = training.indices[training.projection_rows()].to(torch.float64) - forced.local_linear(forced.warming, h)
+    variance, third = (m.float() for m in residual_moments(query, forced.warming, left, h))
+    left = training.indices.to(torch.float64) - forced.quadratic(training.warming)
+    rain_variance, rain_third = (m.float() for m in residual_moments(query, training.warming.to(torch.float64), left, h))
     force = {"strength": opt.score_correction, "shrink": opt.score_shrinkage}
-    warm = correct_for_score(warm, variance[:, T_ROWS].float(), third[:, T_ROWS].float(), low=t_low, high=t_high, **force)
-    rain = correct_for_score(
-        rain, rain_variance[:, PR_ROWS].float(), rain_third[:, PR_ROWS].float(), low=p_low, high=p_high, **force
-    )
-    g_low, g_high = _bounds(["GSL"], device)
-    season = correct_for_score(
-        season[:, None], variance[:, [GSL]].float(), third[:, [GSL]].float(), low=g_low, high=g_high, **force
-    )[:, 0]
+    warm = correct_for_score(warm, variance[:, T_ROWS], third[:, T_ROWS], low=t_low, high=t_high, **force)
+    season = correct_for_score(season[:, None], variance[:, [GSL]], third[:, [GSL]], low=g_low, high=g_high, **force)
+    rain = correct_for_score(rain, rain_variance[:, PR_ROWS], rain_third[:, PR_ROWS], low=p_low, high=p_high, **force)
 
-    full_years = training.indices[training.projection_rows(skip_last=1)]
-    counts = full_years[:, [I.INDEX_ORDER.index("FD"), I.INDEX_ORDER.index("SU")]].float()
-    positive = (counts > 0.5).float()
-    mean_count = (counts * positive).sum(0) / positive.sum(0).clamp(min=1.0)
+    full_share, positive_count = occurrence(training)
     return Targets(
         temperature=warm,
-        growing_season=season,
+        growing_season=season[:, 0],
         rain=rain,
         sigma_temperature=sigma[T_ROWS].float(),
         sigma_rain=sigma[PR_ROWS].float(),
-        saturation=(full_years >= 364.999).float().mean(0),
-        positive_count=torch.where(positive.sum(0) > 0, mean_count, torch.ones_like(mean_count)).clamp(min=1.0),
+        saturation=full_share,
+        positive_count=positive_count,
     )

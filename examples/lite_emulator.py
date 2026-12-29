@@ -24,6 +24,8 @@ from climx_emulator.lite import PREFIX
 
 HERE = Path(__file__).resolve().parent
 SCENARIOS = ["historical_1850_1931", "historical_1932_2014", "ssp126", "ssp370", "ssp585"]
+TRAINING = ["ssp126", "ssp585"]
+BLOCK = "results/full_gpu/lite_ssp370/blk_00.npz"
 
 
 def run(root: Path, *command: str) -> None:
@@ -49,59 +51,54 @@ def regression_in_g(g_train: np.ndarray, y_train: np.ndarray, g: np.ndarray, deg
     return out
 
 
-def main(root: Path, options: list[str]) -> None:
-    root = root.resolve()
-    lite = root / "data/lite"
+def emulate(root: Path, options: list[str]) -> dict[str, float]:
+    """Convert the files, fit the warming level without ssp370, run the chain. Returns its time and memory."""
     (root / "data/derived").mkdir(parents=True, exist_ok=True)
     for s in SCENARIOS:
         run(root, "climx_emulator.convert", s, "4")
-    g_file = root / "data/derived/G_forced.csv"
-    run(root, "climx_emulator.inputs.forced_warming", str(g_file), "ssp370")
-
-    block = root / "results/full_gpu/lite_ssp370/blk_00.npz"
-    block.unlink(missing_ok=True)
-    t0 = time.time()
+    run(root, "climx_emulator.inputs.forced_warming", str(root / "data/derived/G_forced.csv"), "ssp370")
+    (root / BLOCK).unlink(missing_ok=True)
+    start = time.time()
     recipe = str(HERE.parent / "recipes/lite_holdout.toml")
-    run(
-        root,
-        "climx_emulator.run_recipe",
-        recipe,
-        "emulate",
-        "--device",
-        "cpu",
-        *(["--", *options] if options else []),
-    )
-    seconds = time.time() - t0
+    extra = ["--", *options] if options else []
+    run(root, "climx_emulator.run_recipe", recipe, "emulate", "--device", "cpu", *extra)
     memory = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1e6
-    pred = np.load(block)["pred_holdout"].astype(np.float64)
+    return {"seconds": time.time() - start, "memory_GB": memory}
 
-    print("computing the official indices of the training scenarios and of the truth", flush=True)
+
+def predictions(root: Path) -> tuple[np.ndarray, dict[str, np.ndarray], tuple[np.ndarray, np.ndarray]]:
+    """Official indices of ssp370, the prediction of each method, and the latitudes and longitudes."""
+    lite = root / "data/lite"
     hist = xr.concat([official.open_daily(lite / f"{PREFIX}{n}.nc") for n in official.HISTORICAL], dim="time")
-    fields = {
-        "historical": hist,
-        **{s: official.open_daily(lite / f"{PREFIX}train_{s}.nc") for s in SCENARIOS[2:]},
-    }
-    y = {s: official.indices(ds, hist) for s, ds in fields.items()}
-    truth = y["ssp370"]
-    table = pd.read_csv(g_file)
-    g = {s: table[table.scenario == s].G.to_numpy() for s in y}
-    ssp = ["ssp126", "ssp585"]
-    g_ssp, y_ssp = np.concatenate([g[s] for s in ssp]), np.concatenate([y[s] for s in ssp])
-
+    indices = {s: official.indices(official.open_daily(lite / f"{PREFIX}train_{s}.nc"), hist) for s in (*TRAINING, "ssp370")}
+    table = pd.read_csv(root / "data/derived/G_forced.csv")
+    warming = {s: table[table.scenario == s].G.to_numpy() for s in indices}
+    g, y = (np.concatenate([x[s] for s in TRAINING]) for x in (warming, indices))
     candidates = {
-        "emulator": pred,
-        "quadratic in G": regression_in_g(g_ssp, y_ssp, g["ssp370"], 2),
-        "linear in G": regression_in_g(g_ssp, y_ssp, g["ssp370"], 1),
-        "training mean": np.broadcast_to(y_ssp.mean(0), truth.shape),
+        "emulator": np.load(root / BLOCK)["pred_holdout"].astype(np.float64),
+        "quadratic in G": regression_in_g(g, y, warming["ssp370"], 2),
+        "linear in G": regression_in_g(g, y, warming["ssp370"], 1),
+        "training mean": np.broadcast_to(y.mean(0), (86, *y.shape[1:])),
     }
-    lat, lon = hist.lat.values, hist.lon.values
-    full = {k: official.to_full_grid(v, lat, lon) for k, v in candidates.items()}
-    calendar = (truth[:-1].std(0) == 0) & (truth.std(0) > 1e-3)  # cells that vary only through the length of 2100
-    strict_truth = np.where(calendar, 0.0, truth)  # a constant truth is ignored by the official score
-    scores = {k: official.score(official.to_full_grid(truth, lat, lon), v) for k, v in full.items()}
-    strict = {k: official.score(official.to_full_grid(strict_truth, lat, lon), v) for k, v in full.items()}
+    return indices["ssp370"], candidates, (hist.lat.values, hist.lon.values)
 
-    print(f"\nssp370 held out, 2015-2100, 216 cells. Chain: {seconds:.0f} s, {memory:.1f} GB")
+
+def score_all(truth: np.ndarray, candidates: dict, grid: tuple) -> dict[str, dict[str, float]]:
+    full_truth = official.to_full_grid(truth, *grid)
+    return {k: official.score(full_truth, official.to_full_grid(v, *grid)) for k, v in candidates.items()}
+
+
+def main(root: Path, options: list[str]) -> None:
+    root = root.resolve()
+    cost = emulate(root, options)
+    print("computing the official indices of the training scenarios and of the truth", flush=True)
+    truth, candidates, grid = predictions(root)
+    scores = score_all(truth, candidates, grid)
+    # cells that vary only through the length of 2100: made constant, which the official score ignores
+    calendar = (truth[:-1].std(0) == 0) & (truth.std(0) > 1e-3)
+    strict = score_all(np.where(calendar, 0.0, truth), candidates, grid)
+
+    print(f"\nssp370 held out, 2015-2100, 216 cells. Chain: {cost['seconds']:.0f} s, {cost['memory_GB']:.1f} GB")
     print("Official score (rnNSE, land regions) after nearest-neighbour upsampling to 192 x 288:")
     print("1 = perfect, 0 = as good as the true mean of each cell over 2015-2100.")
     print("The regressions predict the indices directly, with the same G; they give no daily fields.\n")
@@ -109,17 +106,13 @@ def main(root: Path, options: list[str]) -> None:
     for i in [*INDEX_ORDER, "all"]:
         print(f"{i:10}" + "".join(f"{scores[k][i]:16.3f}" for k in candidates))
     print(f"{'all *':10}" + "".join(f"{strict[k]['all']:16.3f}" for k in candidates))
-    most = max(int(c.sum()) for c in calendar)
+    most = int(calendar.sum(1).max())
     print(f"* without the cells (up to {most} for one index) that vary only because the 2100 series is one day short")
-    report = {
-        "seconds": seconds,
-        "memory_GB": memory,
-        "options": options,
-        "official_score": scores,
-        "without_calendar_cells": strict,
-    }
-    np.savez(root / "results/lite_ssp370.npz", years=np.arange(2015, 2101), lat=lat, lon=lon, truth=truth, **candidates)
+
+    report = cost | {"options": options, "official_score": scores, "without_calendar_cells": strict}
     (root / "results/lite_ssp370.json").write_text(json.dumps(report, indent=1) + "\n")
+    years = np.arange(2015, 2101)
+    np.savez(root / "results/lite_ssp370.npz", years=years, lat=grid[0], lon=grid[1], truth=truth, **candidates)
 
 
 if __name__ == "__main__":
