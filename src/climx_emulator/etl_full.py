@@ -13,14 +13,14 @@ from pathlib import Path
 import netCDF4
 import numpy as np
 
-from climx_emulator.config import ROOT
+from climx_emulator.config import ROOT, raw_file
 
 FILES = {
-    "historical_1850_1931": "NorESM2-MM_r1i1p1f1_with_forcing_hist_train_1850_1931.nc",
-    "historical_1932_2014": "NorESM2-MM_r1i1p1f1_with_forcing_hist_train_1932_2014.nc",
-    "ssp126": "NorESM2-MM_r1i1p1f1_with_forcing_train_ssp126.nc",
-    "ssp370": "NorESM2-MM_r1i1p1f1_with_forcing_train_ssp370.nc",
-    "ssp585": "NorESM2-MM_r1i1p1f1_with_forcing_train_ssp585.nc",
+    "historical_1850_1931": "hist_train_1850_1931",
+    "historical_1932_2014": "hist_train_1932_2014",
+    "ssp126": "train_ssp126",
+    "ssp370": "train_ssp370",
+    "ssp585": "train_ssp585",
 }
 VARS = ["tas", "tasmax", "tasmin", "pr"]
 CHUNK = 365  # jours par tâche
@@ -28,7 +28,7 @@ CHUNK = 365  # jours par tâche
 
 def worker(args):
     scn, t0, t1 = args
-    src = ROOT / "data/full" / FILES[scn]
+    src = raw_file(FILES[scn])
     out = ROOT / "data/full_np" / scn
     nc = netCDF4.Dataset(src, "r")
     for v in VARS:
@@ -42,7 +42,7 @@ def worker(args):
 def main() -> None:
     scn = sys.argv[1]
     n_workers = int(sys.argv[2]) if len(sys.argv) > 2 else 12
-    src = ROOT / "data/full" / FILES[scn]
+    src = raw_file(FILES[scn])
     out = ROOT / "data/full_np" / scn
     out.mkdir(parents=True, exist_ok=True)
     if (out / "DONE").exists():

@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 import torch
 
-from climx_emulator.config import ROOT
+from climx_emulator.config import ROOT, raw_file
 from climx_emulator import gpu_idx as GI
 from climx_emulator import gpu_opt_w2 as GO  # v312 : copie d'essai avec tramage cohérent (option --t_coh)
 from climx_emulator import gpu_qdm as QD
@@ -199,7 +199,7 @@ def save_member(prefix: Path, m: int, xs: dict, rows: tuple[int, int]) -> None:
 
 def test_axis() -> dict:
     import netCDF4
-    nc = netCDF4.Dataset(ROOT / "data/full/NorESM2-MM_r1i1p1f1_with_forcing_test_forcings_ssp245.nc")
+    nc = netCDF4.Dataset(raw_file("test_forcings_ssp245"))
     tv = nc.variables["time"]
     dates = netCDF4.num2date(tv[:], tv.units, getattr(tv, "calendar", "noleap"))
     year = np.array([d.year for d in dates]); month = np.array([d.month for d in dates]) - 1
