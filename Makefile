@@ -6,6 +6,8 @@ CLIMX_OFFICIAL ?= $(CURDIR)/build/ClimX
 OFFICIAL_URL ?= https://github.com/IPL-UV/ClimX.git
 OFFICIAL_COMMIT := 11fe7f123ac02c99e889465fb7f6e96424a25748
 export CLIMX_OFFICIAL
+# More threads than free cores slow the torch code down a lot: raise this only on an idle machine.
+export OMP_NUM_THREADS ?= 4
 
 .PHONY: help install official data-indices data-emulator demo demo-emulator test lint clean
 
