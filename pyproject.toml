@@ -20,6 +20,10 @@ dependencies = [
   "xclim==0.62.0",
 ]
 
+[project.optional-dependencies]
+# Only for the quantile and fine-tuning steps of recipes/final.toml, which also need a CUDA build of torch.
+tabicl = ["tabicl==2.2.0"]
+
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]
 
