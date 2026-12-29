@@ -6,7 +6,7 @@ Emulator of 15 annual climate-extreme indices of NorESM2-MM under SSP2-4.5, from
 
     make install          # CPU environment (uv)
     make demo             # the 15 indices on CPU, checked against the organisers' code (downloads 270 MB)
-    make demo-emulator    # emulate ssp370 without its daily fields, on the public 12 x 18 grid (downloads 675 MB)
+    make demo-emulator    # emulate ssp370 without its daily fields, on the public 12 x 18 grid (downloads 708 MB, about 20 min)
     make test lint
 
 `recipes/final.toml` holds the options, steps and input files of the final submission. It needs a GPU, the full-resolution data

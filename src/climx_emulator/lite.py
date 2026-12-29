@@ -56,7 +56,7 @@ def fetch(root: Path, names: list[str], source: Path | None = None) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("root", type=Path)
-    p.add_argument("names", nargs="*", default=list(SHA256), help="default: all seven files (675 MB)")
+    p.add_argument("names", nargs="*", default=list(SHA256), help="default: all seven files (708 MB)")
     p.add_argument("--source", type=Path, default=os.environ.get("CLIMX_LITE_DIR") or None)
     a = p.parse_args()
     fetch(a.root, a.names, a.source)
