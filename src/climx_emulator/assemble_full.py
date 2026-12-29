@@ -2,7 +2,6 @@
 Usage : assemble_full.py TAG [décimales] (sans décimales : comportement inchangé, float32)."""
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -10,11 +9,12 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-ROOT = Path(os.environ.get("CLIMX_ROOT", ".")).resolve()
-sys.path.insert(0, str(ROOT / "ClimX")); sys.path.insert(0, str(ROOT / "ClimX/src/utils")); sys.path.insert(0, str(ROOT / "scripts"))
+from climx_emulator.config import ROOT
+
+sys.path.insert(0, str(ROOT / "ClimX")); sys.path.insert(0, str(ROOT / "ClimX/src/utils"))
 from src.utils import kaggle_submission as ks  # noqa: E402
 from original_data_values import LAT, LON  # noqa: E402
-import gpu_idx as GI  # noqa: E402
+from climx_emulator import gpu_idx as GI  # noqa: E402
 
 
 def main() -> None:

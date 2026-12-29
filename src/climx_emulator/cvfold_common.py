@@ -1,6 +1,6 @@
 """Chargement commun d'un pli CV en espace des indices (cv_<tenu>_idx) : LL h=0,65 sur les années SSP, résidus, moments conditionnels, score exact."""
 import glob, os, sys, numpy as np
-ROOT = os.path.abspath(os.environ.get("CLIMX_ROOT", ".")); sys.path.insert(0, f"{ROOT}/ClimX"); sys.path.insert(0, f"{ROOT}/scripts"); import rnNSE, gpu_idx as GI
+from climx_emulator.config import ROOT; ROOT = str(ROOT); sys.path.insert(0, f"{ROOT}/ClimX"); import rnNSE; from climx_emulator import gpu_idx as GI
 IDX = list(GI.INDEX_ORDER); H = 0.65
 LO = np.array([0.0 if i not in ("TXx", "TNn") else -np.inf for i in IDX]); HI = np.array([365.0 if i in ("FD", "SU", "ID", "TR", "GSL", "WSDI", "CSDI", "CDD", "CWD", "R10mm") else np.inf for i in IDX])
 def ll_matrix(Gf, Gq):

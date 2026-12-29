@@ -5,8 +5,8 @@ Usage : v310_delta_compensation.py <tenu|final> <tag de la passe précédente> <
 Variables : COMP_TGT_TAG (tag de la passe d'origine, défaut = même tag) ; COMP_IDX (indices compensés, défaut TXx,TNn,WSDI,CSDI,Rx5day,R95p,SDII) ;
 COMP_RESET (indices remis à l'écart d'origine) + COMP_BASE0 (npz des écarts d'origine) ; COMP_FAC (défaut 1)."""
 import glob, os, sys, numpy as np
-import cvfold_common as cf
-ROOT = os.path.abspath(os.environ.get("CLIMX_ROOT", ".")); held, tag, base, out = sys.argv[1:5]; IO = cf.IDX; N = 192 * 288; fac = float(os.environ.get("COMP_FAC", "1")); tag0 = os.environ.get("COMP_TGT_TAG", tag)
+from climx_emulator import cvfold_common as cf
+from climx_emulator.config import ROOT; ROOT = str(ROOT); held, tag, base, out = sys.argv[1:5]; IO = cf.IDX; N = 192 * 288; fac = float(os.environ.get("COMP_FAC", "1")); tag0 = os.environ.get("COMP_TGT_TAG", tag)
 TO = ["FD", "SU", "ID", "TR", "TXx", "TNn", "WSDI", "CSDI"]; PR = ["Rx5day", "CDD", "CWD", "R95p", "SDII", "R10mm"]; SEL = [x for x in os.environ.get("COMP_IDX", "TXx,TNn,WSDI,CSDI,Rx5day,R95p,SDII").split(",") if x]; RST = [x for x in os.environ.get("COMP_RESET", "").split(",") if x]
 assert all(x in TO[4:] + ["Rx5day", "R95p", "SDII"] for x in SEL + RST), "indices non compensables (comptages et GSL exclus)"
 kp, kt, kq = ("pred_holdout", "tgt_T_holdout", "tgt_P_holdout") if held != "final" else ("pred", "tgt_T", "tgt_P")

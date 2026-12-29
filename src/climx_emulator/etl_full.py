@@ -6,7 +6,6 @@ Usage : etl_full.py <scn> [n_workers]      scn ∈ historical_1850_1931, histori
 """
 from __future__ import annotations
 
-import os
 import sys
 from multiprocessing import Pool
 from pathlib import Path
@@ -14,7 +13,8 @@ from pathlib import Path
 import netCDF4
 import numpy as np
 
-ROOT = Path(os.environ.get("CLIMX_ROOT", ".")).resolve()
+from climx_emulator.config import ROOT
+
 FILES = {
     "historical_1850_1931": "NorESM2-MM_r1i1p1f1_with_forcing_hist_train_1850_1931.nc",
     "historical_1932_2014": "NorESM2-MM_r1i1p1f1_with_forcing_hist_train_1932_2014.nc",

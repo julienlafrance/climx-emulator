@@ -4,8 +4,8 @@ lointains (≥ 2000 km) par forme de réponse standardisée (15 indices, grille 
 (G245 + G_shift + G_corr). Écrit results/pr_shrink_<tag>.npz : P0 (86, 6, 55296) quad, ZANA (86, 6, 55296) = μ + σ·z̄ (NaN océan), meta.
 gpu_full mélange (1−λ)·quad + λ·ZANA via --pr_shrink FICHIER --pr_shrink_lam λ. Usage : v104_pr_shrink_table.py <tag> [G_shift] [G_corr.csv]"""
 import glob, os, sys, time, numpy as np, polars as pl
-ROOT = os.path.abspath(os.environ.get("CLIMX_ROOT", ".")); sys.path.insert(0, f"{ROOT}/ClimX"); sys.path.insert(0, f"{ROOT}/scripts")
-import rnNSE, gpu_idx as GI
+from climx_emulator.config import ROOT; ROOT = str(ROOT); sys.path.insert(0, f"{ROOT}/ClimX")
+import rnNSE; from climx_emulator import gpu_idx as GI
 tag = sys.argv[1]; GSHIFT = float(sys.argv[2]) if len(sys.argv) > 2 else -0.0573; GCORR = sys.argv[3] if len(sys.argv) > 3 else f"{ROOT}/results/G_corr_o6c12.csv"
 t0 = time.time(); IDX = list(GI.INDEX_ORDER); DMIN = 2000.0; K = 50
 mask, lats = rnNSE._decode_mask(); maskf = mask.reshape(-1); land = np.where(maskf >= 0)[0]; Cl = len(land); NC = 192 * 288

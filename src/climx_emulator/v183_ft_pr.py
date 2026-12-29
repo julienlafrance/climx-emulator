@@ -16,7 +16,7 @@ battre le mélange à noyau h = 0,65 des jours du contexte (même information : 
 rapporté, non sélectif. Usage : v144_ft_transport.py --held ssp370 --out DIR [--steps 2000]"""
 import argparse, json, os, time, numpy as np, torch
 from pathlib import Path
-ROOT = Path(os.environ.get("CLIMX_ROOT", ".")).resolve(); NP = ROOT / "data/full_np"
+from climx_emulator.config import ROOT; NP = ROOT / "data/full_np"
 p = argparse.ArgumentParser(); p.add_argument("--held", default="ssp370"); p.add_argument("--out", required=True)
 p.add_argument("--steps", type=int, default=2000); p.add_argument("--batch", type=int, default=16); p.add_argument("--lr", type=float, default=1e-5)
 p.add_argument("--tc", type=int, default=2048); p.add_argument("--tq", type=int, default=256); p.add_argument("--every", type=int, default=8)

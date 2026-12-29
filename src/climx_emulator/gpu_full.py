@@ -12,7 +12,6 @@ Usage : gpu_full.py --tag v3b_full --device cuda:0 --blocks 0:48:2 [--rows 4] [-
 from __future__ import annotations
 
 import argparse
-import os
 import time
 from pathlib import Path
 
@@ -20,11 +19,11 @@ import numpy as np
 import pandas as pd
 import torch
 
-import gpu_idx as GI
-import gpu_opt as GO
-import gpu_qdm as QD
+from climx_emulator.config import ROOT
+from climx_emulator import gpu_idx as GI
+from climx_emulator import gpu_opt as GO
+from climx_emulator import gpu_qdm as QD
 
-ROOT = Path(os.environ.get("CLIMX_ROOT", ".")).resolve()
 NP = ROOT / "data/full_np"
 K_RANK, EVAL_STRIDE = 12, 6
 HIST_PARTS = ["historical_1850_1931", "historical_1932_2014"]
@@ -411,7 +410,7 @@ def main() -> None:
         GfitL = Gtr[fit_rows].to(torch.float64); YfitL = Y[fit_rows].reshape(int(fit_rows.sum()), -1).to(torch.float64)
         shiftT = None; qmix = None
         if args.tgt_shift > 0 or args.shift_pr > 0:
-            import gpu_shift as GS
+            from climx_emulator import gpu_shift as GS
             don = [s_ for s_ in scn if s_ != "historical"]
             Xd = {v: torch.cat([X[s_][v] for s_ in don], 0) for v in GI.VARS}
             offs_d = np.cumsum([0] + [len(YRS[s_]) for s_ in don])

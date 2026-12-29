@@ -2,7 +2,7 @@
 boréal (régimes où ⅓(ll + qll + h1) gagne hors échantillon sur les deux échantillons de validation, v167), 0 ailleurs (Arctique, Antarctique,
 aride, tropiques). Régimes d'après les années d'ENTRAÎNEMENT : par échantillon de validation (cv), ou les 3 SSP pour la finale."""
 import glob, os, sys, numpy as np
-ROOT = os.path.abspath(os.environ.get("CLIMX_ROOT", ".")); sys.path.insert(0, f"{ROOT}/ClimX"); import rnNSE
+from climx_emulator.config import ROOT; ROOT = str(ROOT); sys.path.insert(0, f"{ROOT}/ClimX"); import rnNSE
 _, lats = rnNSE._decode_mask(); IDX = ["FD", "SU", "ID", "TR", "GSL", "TXx", "TNn", "WSDI", "CSDI", "Rx5day", "CDD", "CWD", "R95p", "SDII", "R10mm"]
 def train_means(held):  # {scénario: (15, 55296) moyenne des années SSP d'entraînement}
     fs = sorted(glob.glob(f"{ROOT}/results/full_gpu/cv_{held}_idx/blk_[0-9][0-9].npz")); z0 = np.load(fs[0]); scn = z0["train_scn"]; n = len(scn); out = {}

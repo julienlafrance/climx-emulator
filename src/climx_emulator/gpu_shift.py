@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import torch
 
-import gpu_idx as GI
+from climx_emulator import gpu_idx as GI
 
 
 def _fit_poly(g: torch.Tensor, Y: torch.Tensor, deg: int):
@@ -158,7 +158,7 @@ class ShiftTarget:
             F[gi] = _wmean(idx_fn(xs, yi_d, doy_d), g_d, g_grid[gi], hd)
             del xs
         if qdm_idx:
-            import gpu_qdm as QD
+            from climx_emulator import gpu_qdm as QD
             kq = [GI.INDEX_ORDER.index(n) for n in qdm_idx if n in GI.INDEX_ORDER]
             TV = ("tas", "tasmax", "tasmin")
             QA, QDON, QGRID = {}, {}, {}
@@ -238,7 +238,7 @@ class ShiftTarget:
         if qdm_idx and qemu is not None:
             # quantiles ÉMULÉS (U-Net spatial v51) : Q_src = émulation in-sample de l'année donneuse, Q_tgt = émulation de l'année cible
             # (avec ses aérosols) → une évaluation par année cible (86), pour les indices qdm_idx
-            import gpu_qdm as QD
+            from climx_emulator import gpu_qdm as QD
             kq = [GI.INDEX_ORDER.index(n) for n in qdm_idx if n in GI.INDEX_ORDER]; self.kq = kq
             TV = ("tas", "tasmax", "tasmin"); nt = next(iter(qemu.values()))[1].shape[0]
             sl_y = [(yi_d == y).nonzero(as_tuple=True)[0] for y in range(nyd)]

@@ -5,7 +5,7 @@ puis annuelle), design de v2_plafond.py, ajustée en poolant historical 1850-201
 Usage : make_G_forced.py OUT.csv"""
 import os, sys, warnings, numpy as np, polars as pl, xarray as xr
 warnings.filterwarnings("ignore")
-ROOT = os.path.abspath(os.environ.get("CLIMX_ROOT", ".")); D = f"{ROOT}/data/lite/NorESM2-MM_r1i1p1f1_with_forcing_subsampled_16_"
+from climx_emulator.config import ROOT; ROOT = str(ROOT); D = f"{ROOT}/data/lite/NorESM2-MM_r1i1p1f1_with_forcing_subsampled_16_"
 GHG = ["CO2_LBC", "CH4_LBC", "N2O_LBC", "CFC11eq_LBC", "CF2CL2_LBC"]; AER = ["SO2", "BC_AX", "BC_N", "SO4_PR", "OM_NI"]
 def op(n):
     ds = xr.open_dataset(D + n + ".nc", decode_times=xr.coders.CFDatetimeCoder(use_cftime=True))

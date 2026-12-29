@@ -3,8 +3,8 @@ pour chaque indice T (T_ORDER, GSL exclu par construction) et pluie (PR_ORDER), 
 G cible, années ≥ 2035 seulement (0 avant), 0 hors terre. Validation : G du tenu ; final : G ssp245 + G_shift + G_corr, 3 SSP.
 Réglages fixés au test de passage v217. Usage : v218_delta.py <tenu|final>"""
 import glob, os, sys, numpy as np, pandas as pd
-import cvfold_common as cf, gpu_opt as GO
-ROOT = os.path.abspath(os.environ.get("CLIMX_ROOT", ".")); IO = cf.IDX; N = 192 * 288; held = sys.argv[1]; F_, H0, H1, Y0 = 0.75, 0.65, 1.0, 2035
+from climx_emulator import cvfold_common as cf, gpu_opt as GO
+from climx_emulator.config import ROOT; ROOT = str(ROOT); IO = cf.IDX; N = 192 * 288; held = sys.argv[1]; F_, H0, H1, Y0 = 0.75, 0.65, 1.0, 2035
 def llm(Gf, Gq, h):
     dG = Gf[None, :] - Gq[:, None]; w = np.exp(-0.5 * (dG / h) ** 2); S0, S1, S2 = w.sum(1, keepdims=True), (w * dG).sum(1, keepdims=True), (w * dG ** 2).sum(1, keepdims=True)
     return w * (S2 - dG * S1) / np.maximum(S0 * S2 - S1 ** 2, 1e-12)

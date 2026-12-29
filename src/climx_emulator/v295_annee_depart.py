@@ -7,8 +7,8 @@ paramètres tirés au hasard puis CALÉS sur les températures d'entraînement r
 les plus fidèles aux données d'entraînement. Bruit = blocs de 20 ans tirés dans les résidus réels. Chaque estimateur est ajusté sur historique + 3 SSP
 synthétiques et jugé sur ssp245 synthétique (GMST lissée 10 ans). Contrôle de réalisme : la même épreuve avec ssp370 laissé de côté, à comparer au réel."""
 import os, sys, warnings, numpy as np, xarray as xr
-warnings.filterwarnings("ignore"); import cvfold_common as cf
-ROOT = os.path.abspath(os.environ.get("CLIMX_ROOT", ".")); D_ = f"{ROOT}/data/lite/NorESM2-MM_r1i1p1f1_with_forcing_subsampled_16_"; rng = np.random.default_rng(0)
+warnings.filterwarnings("ignore"); from climx_emulator import cvfold_common as cf
+from climx_emulator.config import ROOT; ROOT = str(ROOT); D_ = f"{ROOT}/data/lite/NorESM2-MM_r1i1p1f1_with_forcing_subsampled_16_"; rng = np.random.default_rng(0)
 GHG = ["CO2_LBC", "CH4_LBC", "N2O_LBC", "CFC11eq_LBC", "CF2CL2_LBC"]; AER = ["SO2", "BC_AX", "BC_N", "SO4_PR", "OM_NI"]; SS = ("ssp126", "ssp370", "ssp585"); ALL = SS + ("ssp245",)
 def op(n):
     ds = xr.open_dataset(D_ + n + ".nc", decode_times=xr.coders.CFDatetimeCoder(use_cftime=True)); return ds.isel(forcing_scenario=0) if "forcing_scenario" in ds.dims and ds.sizes["forcing_scenario"] == 1 else ds

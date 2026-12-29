@@ -3,8 +3,8 @@ seule, + 0,25 × résidu commun r̄ (moyenne sur les SSP d'entraînement du rés
 CWD, R95p, SDII, R10mm (0 → 0,25) ; réglage fixé par le test de passage v244 (+1,07/+1,61/+2,0e-4). Ajouté à l'écart pluie existant (validation :
 v242_delta_<tenu> ; final : v243_delta_final). Final : 3 SSP (années de cv_ssp370_idx + vérité ssp370). Usage : v245_delta.py <tenu|final>"""
 import glob, os, sys, numpy as np
-import cvfold_common as cf, gpu_opt as GO, rnNSE
-ROOT = os.path.abspath(os.environ.get("CLIMX_ROOT", ".")); IO = cf.IDX; N = 192 * 288; held = sys.argv[1]; W = 0.25; SEL = ("WSDI", "CSDI", "CWD", "R95p", "SDII", "R10mm")
+from climx_emulator import cvfold_common as cf, gpu_opt as GO; import rnNSE
+from climx_emulator.config import ROOT; ROOT = str(ROOT); IO = cf.IDX; N = 192 * 288; held = sys.argv[1]; W = 0.25; SEL = ("WSDI", "CSDI", "CWD", "R95p", "SDII", "R10mm")
 m_, _ = rnNSE._decode_mask(); L = np.where(m_.reshape(-1) >= 0)[0]; src = "ssp370" if held == "final" else held
 files = sorted(glob.glob(f"{ROOT}/results/full_gpu/cv_{src}_idx/blk_[0-9][0-9].npz")); z0 = np.load(files[0]); ssp = z0["train_scn"] != "historical"; ns = int(ssp.sum()); nx = 86 if held == "final" else 0
 Y = np.zeros((ns + nx, 15, N), np.float32)

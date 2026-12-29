@@ -168,7 +168,7 @@ def optimise_temp(tas, tasmax, tasmin, year_idx, doy, tx90, tn10, targets, sigma
             TX = torch.maximum(TX, TN); TA = torch.minimum(torch.maximum(TA, TN), TX)
         # acceptation par cellule sur les indices EXACTS : on ne garde la déformation que si l'écart pondéré aux cibles
         # diminue (garde-fou contre les substituts qui trompent sur les comptages à seuil)
-        import gpu_idx as GI
+        from climx_emulator import gpu_idx as GI
         ks = [GI.INDEX_ORDER.index(n) for n in T_ORDER]
         years = year_idx + 2000
         dummy = torch.zeros_like(tas); big = torch.full_like(tx90, 1e9)
@@ -418,7 +418,7 @@ def repair_gsl(tas: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tensor, tar
     retarder/avancer la fin (1re vague froide ≥ w j après mid), avancer/retarder le début (1re vague chaude ≥ w j
     finissant avant mid + w − 1) ; on prend l'option réalisable de moindre coût Σ|Δtas|, si max|Δtas| ≤ dmax, puis
     acceptation sur le GSL exact. target (ny, C) ; renvoie tas modifiée (T, C)."""
-    import gpu_idx as GI
+    from climx_emulator import gpu_idx as GI
     out = tas.clone()
     ny = int(year_idx.max().item()) + 1
     up, dn = thr + delta, thr - delta
@@ -497,7 +497,7 @@ def repair_gsl_build(tas: torch.Tensor, year_idx: torch.Tensor, doy: torch.Tenso
     froid, un jour sur w froid dans les vagues chaudes antérieures ; forcer [e,e+w) froid, e−1 chaud, un jour sur w chaud dans les
     vagues froides de [mid,e). On applique le s de coût minimal si max|Δ| ≤ dmax (et tasmin ≤ tas ≤ tasmax si fournis), puis on
     garde si le GSL exact se rapproche de L. target (ny, C)."""
-    import gpu_idx as GI
+    from climx_emulator import gpu_idx as GI
     out = tas.clone(); dev = tas.device
     ny = int(year_idx.max().item()) + 1
     up, dn = thr + delta, thr - delta
