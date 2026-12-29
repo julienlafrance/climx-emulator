@@ -77,3 +77,19 @@ def test_cell_score():
     assert GI.cell_nnse(truth, truth).item() == 1
     assert abs(GI.cell_nnse(truth, torch.full_like(truth, 2.0)).item()) < 1e-6  # the true mean scores 0
     assert torch.isnan(GI.cell_nnse(torch.ones(3, 1, 1), truth)).item()  # constant truth: not scored
+
+
+def test_least_squares_use_the_repeatable_driver(monkeypatch):
+    """The CPU default driver (gelsy) gives different last bits from call to call, so two runs of the chain would differ.
+
+    The driver is checked, not the bits: gelsy sometimes falls on the same bits as gels.
+    """
+    solve, drivers = torch.linalg.lstsq, []
+
+    def spy(a, b, **options):
+        drivers.append(options.get("driver"))
+        return solve(a, b, **options)
+
+    monkeypatch.setattr(torch.linalg, "lstsq", spy)
+    GI.fit_quadratic(torch.linspace(287, 291, 50), torch.ones(50, 2))
+    assert drivers == ["gels"]

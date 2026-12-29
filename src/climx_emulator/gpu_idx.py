@@ -174,7 +174,8 @@ def templates(x: torch.Tensor, M: torch.Tensor, year_idx: torch.Tensor, month: t
 def fit_quadratic(G: torch.Tensor, Y: torch.Tensor) -> torch.Tensor:
     """Y (n, k) ~ [1, G, G²] → coef (3, k) (moindres carrés, float64)."""
     A = torch.stack([torch.ones_like(G), G, G**2], 1).to(torch.float64)
-    return torch.linalg.lstsq(A, Y.to(torch.float64)).solution
+    # "gels" is the only driver on CUDA; the CPU default ("gelsy") returns slightly different solutions from call to call
+    return torch.linalg.lstsq(A, Y.to(torch.float64), driver="gels").solution
 
 
 def predict_quadratic(coef: torch.Tensor, G: torch.Tensor) -> torch.Tensor:
