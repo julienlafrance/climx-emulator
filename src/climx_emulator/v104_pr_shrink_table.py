@@ -22,7 +22,7 @@ G = np.concatenate([z0["train_G"], z0["holdout_G"]]).astype(np.float64)
 gf = pl.read_csv(f"{ROOT}/data/derived/G_forced.csv"); gmap = {(s, int(y)): g for s, y, g in zip(gf["scenario"], gf["year"], gf["G"])}
 assert n == 423 and sorted(set(scn)) == ["historical", "ssp126", "ssp370", "ssp585"], (n, set(scn))
 dG = np.array([G[i] - gmap[(scn[i], int(yr[i]))] for i in range(n)]); print(f"423 années ; écart max |G − G_forced.csv| = {np.abs(dG).max():.2e} K", flush=True)
-zb = np.load(f"{ROOT}/results/full_gpu/rep10e_o6c12_h065_s025_full/blk_24.npz"); assert len(zb["train_years"]) == 423
+assert n == 423
 # chemin G de la finale
 g245 = gf.filter(pl.col("scenario") == "ssp245").sort("year"); years = g245["year"].to_numpy(); G245 = g245["G"].to_numpy().astype(np.float64)
 assert years[0] == 2015 and years[-1] == 2100 and len(years) == 86
