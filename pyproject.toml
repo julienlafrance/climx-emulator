@@ -1,0 +1,60 @@
+[project]
+name = "climx-emulator"
+version = "0.1.0"
+description = "Emulator of 15 annual climate-extreme indices (NorESM2-MM, SSP2-4.5) that goes through daily fields."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Julien Lafrance" }]
+requires-python = ">=3.12"
+# Exact versions: they are the ones the final submission was produced with (torch: CPU build here, CUDA 12.8 build there).
+dependencies = [
+  "cftime==1.6.6",
+  "netcdf4==1.7.4",
+  "numpy==2.5.4",
+  "pandas==3.0.6",
+  "polars==2.0.0",
+  "pyarrow==26.0.0",
+  "scipy==1.18.1",
+  "torch==2.11.0",
+  "xarray==2026.9.0",
+  "xclim==0.62.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/climx_emulator"]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[tool.ruff]
+line-length = 110
+src = ["src", "tests"]
+# Numerical core imported as is from the competition repository. It must stay byte-comparable until a full-resolution GPU
+# reference exists, so it is neither linted nor reformatted yet.
+extend-exclude = [
+  "src/climx_emulator/gpu_*.py",
+  "src/climx_emulator/v[0-9]*.py",
+  "src/climx_emulator/cvfold_common.py",
+  "src/climx_emulator/etl_full.py",
+  "src/climx_emulator/assemble_full.py",
+  "src/climx_emulator/make_G_forced.py",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
