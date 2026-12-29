@@ -67,9 +67,6 @@ def parse() -> argparse.Namespace:
                    help="indices température toujours optimisés (confiance forcée à 1), ex. WSDI,CSDI,TXx,TNn")
     p.add_argument("--tgt_fit", default="global", choices=["global", "ssp"],
                    help="années utilisées pour ajuster les cibles d'indices (quadratique en G) : toutes ou SSP seuls")
-    p.add_argument("--trust_offset", type=int, default=-1,
-                   help="carte de confiance évaluée sur des années d'entraînement DIFFÉRENTES de celles de la sélection du gabarit "
-                        "(phase 0..5 du pas 6 ; −1 = mêmes années, biais de sélection en faveur du gabarit)")
     p.add_argument("--t_repair", action="store_true", help="réparation discrète exacte FD/SU/ID/TR après temp_opt (gpu_opt.repair_t_counts)")
     p.add_argument("--t_rep_ext", action="store_true", help="avec --t_repair : TXx/TNn exacts aussi")
     p.add_argument("--gsl_repair", action="store_true", help="réparation discrète exacte de GSL sur tas (cible quadratique SSP)")
@@ -133,17 +130,10 @@ def parse() -> argparse.Namespace:
                    help="indices dont la cible = moyenne (local-lin h=0,5 ; local-lin h=1,0 ; deux étapes saisons→indice), ex. FD,ID,GSL,TXx,TNn,CSDI")
     p.add_argument("--t_steps", type=int, default=150)
     p.add_argument("--t_lam", type=float, default=0.3)
-    p.add_argument("--select", default="TP", choices=["TP", "per_var"],
-                   help="groupes de sélection du gabarit : TP (une année pour tas/tasmax/tasmin, une pour pr) "
-                        "ou per_var (tasmax←SU,ID,TXx,WSDI ; tasmin←FD,TR,TNn,CSDI ; tas←GSL ; pr←pluie)")
     return p.parse_args()
 
 
-SELECT_GROUPS = {
-    "TP": {"T": GI.GROUP["T"], "P": GI.GROUP["P"]},
-    "per_var": {"tasmax": ["SU", "ID", "TXx", "WSDI"], "tasmin": ["FD", "TR", "TNn", "CSDI"], "tas": ["GSL"], "pr": GI.GROUP["P"]},
-}
-GROUP_VARS = {"T": ["tas", "tasmax", "tasmin"], "P": ["pr"], "tasmax": ["tasmax"], "tasmin": ["tasmin"], "tas": ["tas"], "pr": ["pr"]}
+GROUP_VARS = {"T": ["tas", "tasmax", "tasmin"], "P": ["pr"]}
 
 
 def load_time(scn: str) -> dict:
@@ -289,7 +279,7 @@ def main() -> None:
         res = (Y.reshape(n, -1).to(torch.float64) - GI.predict_quadratic(cY, Gtr)).reshape(n, 15, C)
         s2 = (res**2).sum(0) / max(n - 3, 1)
         z2 = res**2 / s2.clamp(min=1e-12)[None]
-        groups = SELECT_GROUPS[args.select]
+        groups = GI.GROUP
         cand = {}
         for g, names in groups.items():
             ks = [GI.INDEX_ORDER.index(x) for x in names]
@@ -304,16 +294,6 @@ def main() -> None:
             ev[s] = {"dm": dm, "yi": tt(np.searchsorted(ev_years, tm[s]["year"][ymask.astype(bool)[np.searchsorted(YRS[s], tm[s]["year"])]])),
                      "mo": MO[s][dm], "doy": DOY[s][dm], "G": Gs[s][tt(ymask)], "yr": tt(tm[s]["year"])[dm],
                      "gt": Y[off[scn.index(s)]:off[scn.index(s) + 1]][tt(ymask)]}
-        ev2 = ev
-        if args.trust_offset >= 0:
-            ev2 = {}
-            for s in scn:
-                ymask = np.zeros(len(YRS[s]), bool); ymask[args.trust_offset % EVAL_STRIDE::EVAL_STRIDE] = True
-                dm = tt(ymask[np.searchsorted(YRS[s], tm[s]["year"])])
-                ev_years = YRS[s][ymask]
-                ev2[s] = {"dm": dm, "yi": tt(np.searchsorted(ev_years, tm[s]["year"][ymask.astype(bool)[np.searchsorted(YRS[s], tm[s]["year"])]])),
-                          "mo": MO[s][dm], "doy": DOY[s][dm], "G": Gs[s][tt(ymask)], "yr": tt(tm[s]["year"])[dm],
-                          "gt": Y[off[scn.index(s)]:off[scn.index(s) + 1]][tt(ymask)]}
         ar = torch.arange(C, device=dev)
         to_var = lambda sg: {v: sg[g] for g in groups for v in GROUP_VARS[g]}  # noqa: E731  groupe → variable
         for r in range(args.k):
@@ -332,7 +312,6 @@ def main() -> None:
         best = {g: score[g].argmax(0) for g in groups}
         sel = to_var({g: cand[g][best[g], ar] for g in groups})
         selT, selP = sel["tasmax"], sel["pr"]  # sauvegarde (per_var : selT = gabarit de tasmax)
-        score = {"T": score.get("T", score.get("tasmax")), "P": score["P" if "P" in score else "pr"]}
         kP = [GI.INDEX_ORDER.index(x) for x in GO.PR_ORDER]
         sigP = torch.sqrt(s2.reshape(15, C)[kP]).float()  # (6, C) σ résiduelle d'entraînement
 
@@ -534,7 +513,7 @@ def main() -> None:
             # carte de confiance : sur les années d'évaluation d'entraînement, la cible quadratique bat-elle le gabarit retenu ?
             accT = torch.zeros((15, C), device=dev, dtype=torch.float64); accG = torch.zeros_like(accT); cnt = torch.zeros_like(accT)
             for s in scn:
-                e = ev2[s]
+                e = ev[s]
                 nn_t = GI.cell_nnse(e["gt"], idx(recon(e["G"], sel, e["yi"], e["mo"], e["doy"]), e["yr"], e["doy"]))
                 nn_g = GI.cell_nnse(e["gt"], target_all(e["G"]))
                 ok = torch.isfinite(nn_t) & torch.isfinite(nn_g)
