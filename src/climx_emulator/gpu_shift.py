@@ -119,7 +119,7 @@ class ShiftTarget:
     def __init__(self, Xd: dict, yi_d: torch.Tensor, mo_d: torch.Tensor, doy_d: torch.Tensor, g_d: torch.Tensor,
                  idx_fn, g_grid: torch.Tensor, scale: bool = True, pr_scale: bool = False, log: bool = False,
                  qdm_idx: set | None = None, hd: float = 0.0, qfit: str = "lin", qh: float = 0.65,
-                 qh_hi: float = 0.0, qh_g: tuple = (0.0, 1.0), qlev: int = 0, qmon: int = 0, pr_kant: bool = False, qtab_pr=None, qtab_pr_w: float = 0.5, qtab: dict | None = None, qtab_w: float = 0.5, qtab_idx: set | None = None, qh2: float = 0.0, qmix: torch.Tensor | None = None,
+                 qh_hi: float = 0.0, qh_g: tuple = (0.0, 1.0), pr_kant: bool = False, qtab_pr=None, qtab_pr_w: float = 0.5, qtab: dict | None = None, qtab_w: float = 0.5, qtab_idx: set | None = None, qh2: float = 0.0, qmix: torch.Tensor | None = None,
                  keep2: bool = False):
         """Xd : {var: (Td, C)} séries journalières des donneurs concaténées ; yi_d (Td,) indice d'année donneuse 0..nyd−1 ;
         g_d (nyd,) G de chaque année donneuse ; idx_fn(xs, years, doy) → (n_years, 15, C) ; g_grid (ngrid,).
@@ -169,15 +169,6 @@ class ShiftTarget:
                 else:  # v142 (05/11) : quantiles lissés en G par LL (h = qh) ou quadratique, cummax en niveau (barycentre W2 local)
                     fq = (lambda gq: torch.einsum("qn,nmlc->qmlc", _llm(g_d, gq, hq).float(), Qd)) if qfit == "ll" else (lambda gq: _eval_poly(_fit_poly(g_d, Qd, 2)[0], gq))
                     qd_, qg_ = fq(g_d), fq(g_grid)
-                    if qfit == "ll" and (qlev > 0 or qmon > 0):  # v247 (27/11) : mise en commun du CHANGEMENT de quantiles (écart à la moyenne des donneurs) entre niveaux (Legendre en Φ⁻¹(p), degré ≤ qlev) et/ou entre mois (qmon harmoniques) ; le niveau moyen reste brut
-                        qb_ = qd_.mean(0, keepdim=True)
-                        if qlev > 0:
-                            z_ = torch.special.ndtri(QD.LEVELS.to(qd_.device).double()); z_ = z_ / z_.abs().max(); B_ = torch.stack([z_ ** k_ for k_ in range(qlev + 1)], 1); Pl_ = (B_ @ torch.linalg.pinv(B_)).float()
-                            qd_ = qb_ + torch.einsum("kl,nmlc->nmkc", Pl_, qd_ - qb_); qg_ = qb_ + torch.einsum("kl,nmlc->nmkc", Pl_, qg_ - qb_)
-                        if qmon > 0:
-                            mo_ = torch.arange(12, device=qd_.device, dtype=torch.float64); Bm_ = torch.stack([torch.ones_like(mo_)] + [f_(2 * torch.pi * k_ * mo_ / 12) for k_ in range(1, qmon + 1) for f_ in (torch.cos, torch.sin)], 1); Pm_ = (Bm_ @ torch.linalg.pinv(Bm_)).float()
-                            qd_ = qb_ + torch.einsum("jm,nmlc->njlc", Pm_, qd_ - qb_); qg_ = qb_ + torch.einsum("jm,nmlc->njlc", Pm_, qg_ - qb_)
-                        del qb_
                     QDON[v] = torch.cummax(qd_, dim=2).values; QGRID[v] = torch.cummax(qg_, dim=2).values; del qd_, qg_
                 del Qd
             sl_y = [(yi_d == y).nonzero(as_tuple=True)[0] for y in range(nyd)]
