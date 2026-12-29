@@ -45,7 +45,7 @@ args = """final {block_list} --ckpt results/v183_final/best.pt --out results/v18
   --device {device} --G_shift=-0.0573 --G_corr results/G_corr_o6c12.csv"""
 
 [step.pass1]
-module = "climx_emulator.gpu_full_w2"
+module = "climx_emulator.gpu_full_c2"
 chain = true
 args = "--tag final_pass1 --tgt_delta_file results/v245_delta_final.npz --device {device} --blocks {blocks}"
 

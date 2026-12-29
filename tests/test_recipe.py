@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from climx_emulator import gpu_full_c2, gpu_full_w2, run_recipe
+from climx_emulator import gpu_full_c2, run_recipe
 from climx_emulator.config import raw_file
 
 RECIPES = Path(__file__).parent.parent / "recipes"
@@ -26,7 +26,7 @@ ORIGINAL = """--base_interp --pr_repair --pr_refine 120 --t_opt --t_trust --tgt_
 --shift_hist 1980 --shift_hist_idx TXx,GSL --shift_hist_tab_idx TNn --shift_qh_hi 1.5 --shift_qh_ramp 0.45,0.75
 --tgt_shift_w SU:1,TR:1,WSDI:1,TXx:0.5,TNn:0.75,GSL:0.5,CSDI:0.5 --device cuda:0 --blocks 7:8:1"""
 PASSES = {
-    "pass1": (gpu_full_w2, "--t_coh --spell_iters2 400 --tgt_delta_file results/v245_delta_final.npz"),
+    "pass1": (gpu_full_c2, "--t_coh --spell_iters2 400 --tgt_delta_file results/v245_delta_final.npz"),
     "pass2": (
         gpu_full_c2,
         "--t_coh --t_coh2 --spell_iters2 400 --tgt_delta_file results/v310_delta_final_J14.npz",
