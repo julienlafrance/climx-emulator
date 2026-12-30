@@ -54,7 +54,7 @@ def grid_shape() -> tuple[int, int]:
 
 def read_rows(name: str, var: str, rows: slice) -> np.ndarray:
     """(days, cells) of some latitude rows. The files are memory-mapped: only these rows are read."""
-    parts = [np.ascontiguousarray(np.load(ARRAYS / p / f"{var}.npy", mmap_mode="r")[:, rows, :]) for p in scenario_parts(name)]
+    parts = [np.array(np.load(ARRAYS / p / f"{var}.npy", mmap_mode="r")[:, rows, :]) for p in scenario_parts(name)]
     x = np.concatenate(parts, 0) if len(parts) > 1 else parts[0]
     return x.reshape(len(x), -1)
 
@@ -76,9 +76,9 @@ def make_period(
     def on_device(x: np.ndarray, dtype: torch.dtype | None = None) -> torch.Tensor:
         return torch.as_tensor(x, device=device, dtype=dtype)
 
-    warming = on_device(levels[name].reindex(years).values, torch.float32)
+    warming = on_device(levels[name].reindex(years).to_numpy(copy=True), torch.float32)
     if corrected and "correction" in levels:
-        warming = warming + on_device(levels["correction"].reindex(years).fillna(0.0).values, torch.float32)
+        warming = warming + on_device(levels["correction"].reindex(years).fillna(0.0).to_numpy(copy=True), torch.float32)
     index = on_device(np.searchsorted(years, axis["year"]))
     return Period(on_device(axis["year"]), index, on_device(axis["month"]), on_device(axis["doy"]), years, warming)
 

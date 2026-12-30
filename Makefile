@@ -11,7 +11,7 @@ export CLIMX_OFFICIAL
 # More threads than free cores slow the torch code down a lot: raise this only on an idle machine.
 export OMP_NUM_THREADS ?= 4
 
-.PHONY: help install official data-indices data-emulator demo demo-emulator figures test lint clean
+.PHONY: help install official data-indices data-emulator demo demo-emulator check-daily figures test lint clean
 
 help:          ## List the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -38,6 +38,10 @@ demo: official data-indices  ## The 15 indices on CPU, checked against the offic
 
 demo-emulator: official data-emulator  ## Emulate ssp370 without its daily fields and score it (CPU)
 	uv run python examples/lite_emulator.py $(ROOT) $(OPTIONS)
+
+check-daily:   ## Emulate with 4 members, then compute the official indices on their daily fields (writes 430 MB)
+	$(MAKE) demo-emulator OPTIONS="--members 4 --spell_iterations 0 --save_daily"
+	uv run python examples/check_daily.py $(ROOT) 4
 
 figures:       ## Draw build/lite/results/lite_emulator.png from the last `make demo-emulator`
 	uv run python examples/plot_lite_emulator.py $(ROOT) $(ROOT)/results/lite_emulator.png

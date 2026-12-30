@@ -85,9 +85,11 @@ def main() -> None:
     scenarios = ["ssp126", "ssp370", "ssp585"]
     periods = [data.make_period(data.time_axis(s), table, s, False, device) for s in scenarios]
     years = np.arange(2015, 2101)
-    target = torch.as_tensor(table["ssp245"].reindex(years).values, device=device, dtype=torch.float32) + a.G_shift
+    target = torch.as_tensor(table["ssp245"].reindex(years).to_numpy(copy=True), device=device, dtype=torch.float32) + a.G_shift
     if a.G_corr:
-        target = target + torch.as_tensor(table["correction"].reindex(years).values, device=device, dtype=torch.float32)
+        target = target + torch.as_tensor(
+            table["correction"].reindex(years).to_numpy(copy=True), device=device, dtype=torch.float32
+        )
     offsets = np.cumsum([0] + [len(q.years) for q in periods])
     year_index = torch.cat([q.year_index + int(o) for q, o in zip(periods, offsets[:-1], strict=True)])
     month = torch.cat([q.month for q in periods])
