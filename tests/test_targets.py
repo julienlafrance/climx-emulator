@@ -30,6 +30,16 @@ def test_seasonal_fit_recovers_a_quadratic_of_the_seasons():
     assert torch.allclose(SeasonalFit(warming, monthly, index)(G), (2 * G + 1)[:, None].expand(60, 2), atol=0.15)
 
 
+def test_seasonal_fit_adds_the_variance_of_the_weather_to_a_square():
+    """For an index equal to the square of summer, the expected value is the square of the mean plus the variance."""
+    warming = torch.linspace(-2, 2, 2000).double()
+    weather = torch.randn(2000, 12, 1, generator=torch.Generator().manual_seed(0)).double()
+    monthly = warming[:, None, None] + weather  # variance of a seasonal mean: 1/3
+    fit = SeasonalFit(warming, monthly, monthly[:, [5, 6, 7]].mean(1) ** 2)
+    query = torch.tensor([-1.0, 0.0, 1.0])
+    assert torch.allclose(fit(query)[:, 0], query**2 + 1 / 3, atol=0.06)
+
+
 def test_interpolation_on_the_grid_is_constant_outside():
     f = T.OnGrid(torch.tensor([287.0, 288.0, 290.0]), torch.tensor([0.0, 10.0, 30.0])[:, None, None])
     assert torch.allclose(f(torch.tensor([286.0, 287.5, 289.0, 295.0]))[:, 0, 0], torch.tensor([0.0, 5.0, 20.0, 30.0]))
