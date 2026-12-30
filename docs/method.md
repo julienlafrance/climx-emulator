@@ -14,14 +14,16 @@ Training data: 1850-2014 and 2015-2100 under SSP1-2.6, SSP3-7.0 and SSP5-8.5, on
 
 ## 1. Warming level
 
-`inputs/forced_warming.py` fits, by least squares over the 423 years, the annual global mean temperature on a
-constant, log CO₂, CH₄, N₂O, the sum of two halocarbons, sulphur emissions and carbonaceous emissions of the same
-year. R² is 0.9735. *G* is the fitted value, for the training years as well, so that the weather of a year enters its
-own *G* only through the 7 coefficients.
+`inputs/forced_warming.py` fits, by least squares over the 423 years, the annual global mean temperature on the
+forcings of the same year. Seven columns are given: a constant, log CO₂, CH₄, N₂O, the sum of two halocarbons, sulphur
+emissions and carbonaceous emissions. They keep their raw units, and the solver treats the smallest as null (rank 4 of
+7): CH₄, N₂O and the halocarbons have no effect. The result for SSP2-4.5 is the regression on log CO₂, sulphur and
+carbon alone, to 1.2 × 10⁻⁶ K. R² is 0.9735. *G* is the fitted value, for the training years as well, so that the
+weather of a year enters its own *G* only through the coefficients.
 
-`inputs/warming_correction.py` fits a smaller regression (log CO₂, sulphur, carbon) on the historical years since a
-start year and the three scenarios. The start is chosen among 1850 and seven years from 1945 to 2005: each scenario is
-held out in turn, and the error is taken against its global temperature smoothed over 10 years.
+`inputs/warming_correction.py` fits the same regression, written with these three forcings, on the historical years
+since a start year and the three scenarios. The start is chosen among 1850 and seven years from 1945 to 2005: each
+scenario is held out in turn, and the error is taken against its global temperature smoothed over 10 years.
 
 | Start | SSP1-2.6 | SSP3-7.0 | SSP5-8.5 | Mean error (K) |
 |---|---|---|---|---|
@@ -29,8 +31,9 @@ held out in turn, and the error is taken against its global temperature smoothed
 | **1945** | 0.083 | 0.129 | 0.073 | **0.095** |
 | 1955 | 0.152 | 0.161 | 0.125 | 0.146 |
 
-The five later starts are worse still. The difference with the first regression, −0.031 K on average, is added to *G*
-for SSP2-4.5 (`--warming_correction`).
+The five later starts are worse still. The row 1850 is also the error of the first regression. The gain is on the mean
+only: SSP3-7.0 gets worse. For SSP2-4.5 the regression restarted in 1945 replaces the first one: their difference,
+−0.031 K on average, is added to *G* (`--warming_correction`). The training years keep the first one.
 
 The score is sensitive to this path. The same chain, with 16 members and one pass, was submitted with several of them:
 
@@ -78,8 +81,10 @@ the years in range.
 
 **Bandwidth.** 0.65 K up to 0.45 K above the lowest *G*, 1.5 K from 0.75 K above it, linear in between
 (`--quantile_bandwidth`, `--quantile_bandwidth_high`, `--quantile_ramp`). In temperate, mountain and boreal cells
-(`inputs/regime_weights.py`, from latitude, dry-spell length and frost days) the result is averaged with one obtained
-with a constant 1 K (`--regime_map`, `--quantile_bandwidth_regime`).
+(`inputs/regime_weights.py`, from latitude, dry-spell length and frost days) the temperature result, without TabICL,
+is averaged with one obtained with a constant 1 K (`--regime_map`, `--quantile_bandwidth_regime`). When this map was
+introduced the usual bandwidth was 0.65 K everywhere; since the ramp, 1 K is wider only below 287.98 K, and narrower
+for 68 of the 86 years of SSP2-4.5. The map was not measured again after the ramp.
 
 **Dry days.** A dry day has no rank of its own: all are zero. If a share *s* of the month is dry, its dry days get the
 ranks from 0 to *s* in decreasing order of distance to the nearest wet day. When *Q(p, G)* becomes positive for *p*
@@ -91,13 +96,16 @@ added to the donors (`--history_from`, `--history_indices`, `--history_indices_p
 **TabICL quantiles.** `inputs/finetune_tabicl.py` draws tasks: a land cell, a variable, a month. The context is 2,048
 days of half of the years with their *G*; the loss is the pinball loss of 999 quantiles at the *G* of 256 days of the
 other half. 2,000 steps of 16 tasks, learning rate 10⁻⁵, one land cell in eight, 80 % of them for training. Rain is
-learnt as a cube root. On the validation cells, continuous ranked probability score (CRPS, lower is better), days of
-odd years given even years:
+learnt as a cube root. Mean pinball loss on validation cells (half the continuous ranked probability score, lower is
+better), days of odd years given even years:
 
 | | Before fine-tuning | After | Kernel mixture of the same days |
 |---|---|---|---|
 | Temperature (K) | 1.0576 | 1.0145 | 1.0214 |
 | Rain (mm/day) | 0.67297 | 0.63998 | 0.64010 |
+
+The checkpoint kept is the best on these same tasks, so "after" is slightly optimistic. The lead over the kernel
+mixture is 0.7 % for temperature and 0.02 % for rain.
 
 `inputs/tabicl_quantiles.py` predicts each half of the donor years from the other half. The transport is then repeated
 with these quantiles, and averaged with the first one: SU, TR, TNn, CSDI (`--tabicl_indices`, `--tabicl_weight 0.5`)
@@ -129,7 +137,8 @@ responses to *G* are closest. The result is mixed at 50 % with the moved years (
 - `window`: for rain from 2035 on, 3/4 of the gap between local regressions with bandwidths of 1 K and 0.65 K;
 - `pooling`: relative slope and curvature of the rain response shrunk half-way to an empirical Bayes estimate, with a
   prior fitted on each of the land regions of the score;
-- `memory`: in 2015, a quarter of the common departure for WSDI, CSDI, CWD, R95p, SDII and R10mm.
+- `memory`: in 2015, a quarter of the common departure for WSDI, CSDI, CWD, R95p, SDII and R10mm. WSDI also has the
+  memory of 4.3, so its weight in 2015 is 0.75.
 
 **4.6 Correction for the score.** In a cell, with *y* the truth,
 
@@ -191,7 +200,8 @@ extreme there, and the others compensate, by 3 K at most.
 The recipe runs the chain twice. `inputs/compensation.py` takes the output of the first pass minus its targets for
 WSDI, Rx5day, R95p and SDII, and subtracts it from the target changes read by the second. The second also has
 `--cool_nights`. On 7 blocks of three held-out scenarios, the compensation improves WSDI in two of them, Rx5day and
-SDII in all three, and degrades R95p in all three.
+SDII in all three, and degrades R95p in all three (−1 to −4 × 10⁻⁴ on the index). The four together gain, but why R95p
+was kept in the list is not recorded.
 
 ## 7. Computation
 
@@ -202,10 +212,50 @@ Between an RTX 3090 and an RTX 4090 they are identical too, but one cell of anot
 10⁻⁷ (relative) during the competition. On CPU, results depend on the least-squares driver, which is therefore fixed
 (`fit_quadratic` in `indices.py`).
 
-## 8. Smaller settings and their measured effect
+## 8. Measured effects
 
-Same conventions as in the README table: gains in 10⁻⁴ of score on held-out SSP3-7.0 / SSP1-2.6 / SSP5-8.5, and pairs
-of submissions.
+### Main methods
+
+Numbers refer to the methods of the README. Gains in units of 10⁻⁴ of score. "Held out" emulates a training scenario
+from the two others, at full resolution. "Leaderboard" gives the scores of two submissions that differ by this method.
+
+| Method | Held out: SSP3-7.0 / SSP1-2.6 / SSP5-8.5 ¹ | Leaderboard |
+|---|---|---|
+| 1. Regression restarted in 1945 | score not measured; error on *G*, see section 1 | 0.10582 → 0.10753 |
+| 3. Quantile transport of temperature and rain, instead of a monthly shift and scaling of temperature | +7 / +6 / not measured | 0.10918 → 0.10964 |
+| 4. TabICL quantiles, temperature | +1.5 / +1.5 / +1.4 | 0.10972 → 0.10979 |
+| 4. TabICL quantiles, rain | +1.4 / +1.9 / +3.5 | 0.10979 → 0.10981 |
+| 5. Correction for the score | +9 / +6 / not measured | 0.10840 → 0.10918 |
+| 6. Template year alone, without targets | not measured | 0.03726 |
+| 2 and 7. First version of the targets and repairs | not measured | 0.03726 → 0.09329 |
+| 7. Exact rain amounts | +2 / +2 / not measured | 0.10622 → 0.10643 |
+| 8. 64 members instead of 16 | +0.9 / +0.9 / +0.6 (2 blocks of 48) | not measured alone |
+| 9. Second pass | +1.9 / +2.7 / +3.1 (7 blocks of 48) | not measured alone |
+| 8, 9 and the last repairs of 7, together | not measured | 0.10753 → 0.10804 |
+
+¹ Years whose *G* stays in the range of the two other scenarios.
+
+In all held-out runs of sections 8 and 9, *G* came from a regression that had seen the global temperature of the
+held-out scenario. The figures come from the competition logs, which are not published, and from the code before its
+rewrite. Each gain is measured against the version of that day: they do not add up. Methods were chosen on the same
+held-out scenarios, so the gains are optimistic.
+
+The noise of these gains was not estimated. One sign of it: the 2015 memory below gains +1.0 on SSP3-7.0, but −0.1 on
+longitudes 0-180° E and +1.6 on the other half. Gains of this size on a few blocks, or of 0.00002 on the leaderboard,
+are not established.
+
+The steps between the pairs above:
+
+| Leaderboard | What changed |
+|---|---|
+| 0.09329 → 0.09937 | exact spells, memory of 2015-2017, 8 members |
+| 0.09937 → 0.10272 | averaged regressions, moved years, construction of the growing season, rain counts by member |
+| 0.10272 → 0.10372 | 16 members; moved years no longer used for FD and ID |
+| 0.10372 → 0.10622 | warming path fitted to leaderboard scores: offset, degrees 2 to 4 |
+| 0.10643 → 0.10836 | the same, up to degree 12 |
+| 0.10836 → 0.10840 | bandwidth 0.65 K, weight 0.25 of the moved years |
+
+### Smaller settings
 
 | Setting | Held out | Leaderboard |
 |---|---|---|
@@ -218,21 +268,12 @@ of submissions.
 | Rain window after 2035 | +0.4 / +1.2 / +0.6 | 0.10985 → 0.10989 |
 | Weight 0.5 instead of 0.25 of the moved years, TXx, TNn, GSL, CSDI | +0.6 / +1.2 / +3.0 | 0.11000 → 0.11010 |
 | Regional shrinkage of the rain response | +1.4 / +4.5 / +3.0 | 0.11010 → 0.11012 ¹ |
-| Memory of 2015 for six more indices | +1.0 / +1.5 / +2.2 | 0.11012 → 0.11024 |
+| Memory of 2015 for five more indices, and more weight for WSDI | +1.0 / +1.5 / +2.2 | 0.11012 → 0.11024 |
 | Counts and extremes made consistent across members | +4.4 / +2.2 / +3.7 (4 blocks of 48) | not measured alone |
 | `--cool_nights` | +0.8 / +0.4 / +1.6 (4 blocks where it acts) | not measured alone |
 | 400 more spell iterations | +0.4 / +0.6 / +0.3 (7 blocks) | not measured alone |
 
 ¹ Submitted together with the weight 0.75 for TNn.
-
-Three settings of the recipe were set or confirmed by comparing submissions. The weight of the moved years was too
-(0.25: 0.10840, 0.5: 0.10838, 0.75: 0.10824), before validation led to the values of 4.2:
-
-| Setting | Values and scores |
-|---|---|
-| `--bandwidth` | 0.35: 0.10835, 0.5: 0.10836, **0.65: 0.10838** |
-| `--memory` | 0.25: 0.10816, **0.5: 0.10840**, 0.75: 0.10838 |
-| `--full_year_share` | 0.8: 0.10830, **0.9: 0.10840**, 0.95: 0.10837 |
 
 ## 9. What did not help
 
@@ -255,3 +296,39 @@ fields.
 
 The last two show the limit of this validation: gains around 10⁻⁴ on held-out scenarios do not always carry over to
 the target scenario.
+
+## 10. What was fitted to, or compared on, the leaderboard
+
+**Fitted.** The offset of *G* (−0.0573 K) and the polynomial of `G_corr_o6c12.csv`. They no longer set the warming
+path of the two passes, but still act on the tables listed in section 1.
+
+**Set or confirmed by submissions at several values.** The recipe keeps the values in bold.
+
+| Setting | Values and scores |
+|---|---|
+| `--bandwidth` | 0.35: 0.10835, 0.5: 0.10836, **0.65: 0.10838** |
+| `--memory` | 0.25: 0.10816, **0.5: 0.10840**, 0.75: 0.10838 |
+| `--full_year_share` | 0.8: 0.10830, **0.9: 0.10840**, 0.95: 0.10837 |
+| Weight of the moved years, TXx, TNn, GSL, CSDI | 0.25: 0.10840, 0.5: 0.10838, 0.75: 0.10824; replaced after validation by the values of 4.2 |
+
+**Warming path of the recipe.** Four paths built from the data were submitted (0.10554, 0.10582, 0.10696, 0.10753).
+The start year was chosen by the error on training scenarios, without the leaderboard. The recipe uses the path with
+the best score; whether the score decided is not recorded.
+
+**Dropped after a lower score,** although validation was in favour:
+
+| Step | Leaderboard |
+|---|---|
+| First version of the quantile transport (October) | 0.10372 → 0.10323 |
+| The same with historical donors since 1950 | 0.10372 → 0.10330 |
+| Historical donors for all indices (October) | 0.10611 → 0.10603 |
+| Rain targets linear in *G* | 0.10622 → 0.10608 |
+| Correction of Arctic targets by aerosols | 0.10979 → 0.10974 |
+| CSDI targets pulled towards a Markov model of cold spells | 0.10696 → 0.10687 |
+
+**Dropped after a higher score.** TabICL for frost days with a rain estimate averaged over three models (0.10981 →
+0.10982): a third held-out scenario was against it.
+
+**Submitted once or in pairs, after validation.** Every other line of section 8 with leaderboard scores. None of the
+steps kept had lowered the score; the leaderboard could therefore have acted as a filter, even where validation had
+chosen.
