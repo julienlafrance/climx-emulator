@@ -254,10 +254,10 @@ organisers. The rule is stated in [their repository](https://github.com/IPL-UV/C
 
 ## About
 
-I wrote this as a personal project for the ClimX competition (September to December 2026), with 68 submissions. In
-December 2026 the code was reworked for publication with AI coding agents, under my direction: the competition scripts
-became one package of 3,700 lines with tests and CPU demonstrations, and its outputs were checked bit for bit against
-the original code on the two blocks above.
+This is a personal project for the ClimX competition (September to December 2026), with 68 submissions. I worked with
+AI coding agents throughout, under my direction: during the competition, and again in December 2026 to rework the code
+for publication. In that rework the competition scripts became one package of 3,700 lines with tests and CPU
+demonstrations, and its outputs were checked bit for bit against the original code on the two blocks above.
 
 MIT licence. The ClimX data and the organisers' code are downloaded from
 [their](https://huggingface.co/datasets/isp-uv-es/ClimX) [repositories](https://github.com/IPL-UV/ClimX) and keep
