@@ -14,7 +14,7 @@ target scenario, SSP2-4.5, was hidden.
 | 15 December 2026 | **0.10804** | final submission, described by [`recipes/final.toml`](recipes/final.toml) |
 
 [What separates them](#what-leaderboard-feedback-is-worth) is measured below. Which submission the organisers retain,
-and the result of their checks, are not known. First team 0.12458, median 0.09491.
+and the result of their checks, are not known. First team 0.12458, median 0.09491; 0.10804 alone would rank 13th.
 
 ![15 indices on a held-out scenario: truth, emulator, quadratic regression](docs/lite_emulator.png)
 
@@ -87,15 +87,13 @@ scenarios held out in turn.
 **2. Targets: regressions and moved years** ([`targets.py`](src/climx_emulator/targets.py)). The expected value of an
 index at a given G comes from regressions of the index on G, mixed with the mean index of the training years moved to
 that G (method 3). The share of each depends on the index: summer days, tropical nights and warm spells use only the
-moved years; frost days and ice days only the regressions. In 2015-2017 the targets also receive part of what the
-training scenarios have in common, since all start from the same state.
+moved years; frost days and ice days only the regressions.
 
 **3. Transport of daily distributions** ([`transport.py`](src/climx_emulator/transport.py)). Every training year of
 the 21st century is moved: a day keeps its rank in the distribution expected, for its month and cell, at the G of its
-own year, and takes the value of that rank at the new G. The distributions are quantiles regressed on G, with a
-bandwidth that widens from 0.65 K at the lowest G to 1.5 K. Dry days all have the same value, so they are ranked by
-their distance to the nearest wet day: when rain becomes more frequent, new wet days appear next to existing ones
-instead of cutting dry spells. In temperate, mountain and boreal cells a wider bandwidth takes half of the weight.
+own year, and takes the value of that rank at the new G. The distributions are quantiles regressed on G. Dry days are
+ranked by their distance to the nearest wet day, so that new wet days appear next to existing ones instead of cutting
+dry spells.
 
 **4. A tabular foundation model as a second estimate of these distributions**
 ([`finetune_tabicl.py`](src/climx_emulator/inputs/finetune_tabicl.py),
@@ -113,38 +111,28 @@ Nash-Sutcliffe loss by [Tyralis and Papacharalampous](https://arxiv.org/abs/2603
 
 ### Inversion: daily fields that have these indices
 
-**Why start from a simulated year.** Rebuilding whole years of daily weather would require interactions between
-variables and days that we do not know. It is safer to take a similar simulated year and adjust it at the margin.
-Three general reasons support this choice; they are not results of this project.
-
-- To first order, local statistics in a climate model depend on the global warming level reached, and little on the
-  scenario that leads there. This is the global-warming-level approach used in IPCC AR6.
-- Only the forced response can be predicted from the forcings. The weather of a given year is internal variability:
-  the best aim is the expected value at that level, given by a mean over members, and the weather itself can be
-  borrowed from another year.
-- A simulated year has, by construction, a coherent succession of days, on which spells and 5-day totals depend. A
-  generator would have to learn it.
-
-The principle has limits. At equal warming, scenarios still differ by aerosols and inertia. This project does not
-correct that: all its targets are functions of the warming level, and the attempts to add aerosols did not help.
-Choosing the year cell by cell also gives up the spatial structure of the simulation.
+**Why start from a simulated year.** Rebuilding whole years of daily weather would require interactions that we do not
+know; it is safer to take a simulated year and adjust it at the margin. Its days follow each other coherently, which
+spells and 5-day totals depend on, and which a generator would have to learn. Nothing better can be known of the
+weather itself: only the forced response can be predicted from the forcings, and to first order it depends on the
+global warming level reached, not on the scenario that leads there (the global-warming-level approach used in IPCC
+AR6). The limits: the differences that aerosols and inertia make at equal warming are not corrected here, and choosing
+the year cell by cell gives up the spatial structure of the simulation.
 
 **6. One real year per cell** ([`training.py`](src/climx_emulator/training.py)). In each cell one training year is
 chosen for temperature and one for rain. Its daily departures from the monthly means are kept, and the monthly means
-are replaced by those expected at the new G. Twelve candidate years are tried per cell; the one whose moved copies
-best reproduce the indices of the training years, by the competition metric, is kept.
+are replaced by those expected at the new G. Of twelve candidates, the year whose moved copies best reproduce the
+indices of the training years is kept.
 
 **7. Exact repairs of the daily fields** ([`adjust.py`](src/climx_emulator/adjust.py),
 [`repair/`](src/climx_emulator/repair)). Gradient steps on softened indices bring the fields close to the targets.
 Then direct constructions make the indices exact where the targets can be met:
 
-- counts of days: the days closest to the threshold cross it;
-- warm and cold spells: the single day whose move helps most, merged and split runs included, or the cheapest new
-  6-day run;
+- counts: the days closest to the threshold cross it;
+- spells: the single day whose move helps most, or the cheapest new 6-day run;
 - growing season: one end moved, or else the cheapest of all starts before 1 July;
-- rain: longest dry and wet runs first, then three factors on separate sets of wet days for the amounts, each day
-  staying on its side of 1 mm, 10 mm and the 95th percentile. A year that still misses an amount by more than 3 %
-  keeps its previous amounts.
+- rain: longest dry and wet runs, then three factors on separate sets of wet days. A year that still misses an amount
+  by more than 3 % keeps its previous amounts.
 
 Each repair leaves alone the indices set by the previous ones.
 
@@ -197,13 +185,13 @@ are optimistic. Smaller settings and failed attempts are in
 | 3 December | 0.10554 | regression, plus the smoothed departure from it common to the three training scenarios; all else unchanged |
 | 15 December | 0.10804 | regression restarted in 1945 (method 1); 64 members and two passes instead of 16 and one |
 
-Changing only this path cost 0.0052 overnight, more than any method above brought after the first version. In
-validation on index targets, giving the chain the true global temperature of the held-out scenario, smoothed over 10
-years, is worth +0.0003 on SSP3-7.0, +0.0021 on SSP1-2.6 and +0.0043 on SSP5-8.5. The correction built from the
-training scenarios alone was worth +0.0008, +0.0009 and +0.0020 there, but on SSP2-4.5 it scored below no correction
-at all (0.10582). The probes did not improve the emulator: they told where the global temperature of the test
-simulation departs from the regression, by its own slow fluctuations, which the forcings do not determine, and by the
-error of the regression. The two parts were not separated.
+From 2 to 3 December only this path changed. On the final path, the chain of early December scored 0.10753, against
+0.11024 with the polynomial of degree 12: about 0.003 for the same chain. In validation, on index targets, knowing the
+true global temperature of the held-out scenario, smoothed over 10 years, is worth +0.0003 (SSP3-7.0), +0.0021
+(SSP1-2.6) and +0.0043 (SSP5-8.5); the correction of 3 December, built from the training scenarios alone, +0.0008,
++0.0009 and +0.0020. The probes did not improve the emulator: they told where the global temperature of the test
+simulation departs from the regression, by slow fluctuations that the forcings do not determine and by the error of
+the regression. The two parts were not separated.
 
 The final recipe reads `G_corr_dep1945_final.csv`, computed from the training data, in both passes.
 `G_corr_o6c12.csv`, fitted by the probes, still enters the tables of rain analogues and of target changes; its effect
@@ -217,9 +205,7 @@ Three other participants have published analogue emulators
 [3](https://github.com/prathamesh-chavan-22/climx-analog-emulator)), with announced scores from 0.094 to 0.105: they
 average the indices of many simulated years moved to the warming level of the target year. The moved years of method 3
 follow the same idea, but here their mean index is a target, corrected for the score, and the submitted indices come
-from daily fields repaired to reach it. The distributions of method 3 are functions of the warming level, not a stock
-of years, so they can be evaluated at any level; that does not make them right outside the training range (see
-Limits).
+from daily fields repaired to reach it.
 
 ## Competition rule
 
@@ -251,9 +237,8 @@ each member; their unweighted mean is submitted (`mean_indices` in [`members.py`
 - One climate model, one simulation per scenario, one test scenario. Nothing here says how the method does on another
   model.
 - SSP2-4.5 stays inside the range of warming levels of the training years. Outside it the method is not validated:
-  when SSP5-8.5 was held out, choices were made on its 65 years in range, up to 2079. Over all its years, giving
-  TabICL 3/4 of the weight for rain instead of 1/2 lost 0.0015, against no change in range; the competition notebook
-  concludes that the fine-tuned model extrapolates badly.
+  when SSP5-8.5 was held out, choices were made on its 65 years in range, up to 2079. The code can be evaluated
+  outside, but the fine-tuned TabICL extrapolates badly ([method.md](docs/method.md#3-transport-of-training-years)).
 - Rain is close to unpredictable here: the six rain indices score between −0.007 and 0.044 in the demonstration.
 - The emulated fields are built cell by cell, for these 15 indices. Their spatial coherence was not checked. The
   repairs also break the order tasmin ≤ tas ≤ tasmax at times: in the demonstration, tas is outside for 0.2 % of the

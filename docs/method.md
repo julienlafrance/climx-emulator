@@ -72,7 +72,9 @@ training year in six, the indices are computed, and the candidate with the highe
 The indices are computed on every moved year and averaged over donors, for 25 values of *G* (`--grid`), then
 interpolated. The grid spans the donors and the target scenario. Beyond the last donor the local regression continues
 its line; nothing in the code caps it. For SSP2-4.5 this does not happen: its levels go from 287.42 to 288.94 K, those
-of the donors from 287.41 to 290.88 K.
+of the donors from 287.41 to 290.88 K. Outside the range the method is not validated. With SSP5-8.5 held out, giving
+TabICL 3/4 of the weight for rain instead of 1/2 changed the score by −15 × 10⁻⁴ over all years and +0.1 × 10⁻⁴ over
+the years in range.
 
 **Bandwidth.** 0.65 K up to 0.45 K above the lowest *G*, 1.5 K from 0.75 K above it, linear in between
 (`--quantile_bandwidth`, `--quantile_bandwidth_high`, `--quantile_ramp`). In temperate, mountain and boreal cells
