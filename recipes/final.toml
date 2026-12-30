@@ -121,6 +121,8 @@ bundled = true
 made_by = "warming_correction"
 
 [[file]]
+# Fitted to leaderboard scores during the competition: no step computes it from the data. Read by the steps that prepare
+# the TabICL quantiles, the rain analogues and the target changes, not by the two passes.
 path = "results/G_corr_o6c12.csv"
 sha256 = "35f00e8d0ef7a8dd30b53f0fd72785b69420e94fd29ae602363ae663ea1c2198"
 bundled = true

@@ -1,4 +1,6 @@
-"""Growing season length (GSL): the only index computed from tas, so tas can be changed freely between tasmin and tasmax.
+"""Growing season length (GSL): the only index computed from tas, so changing tas leaves the other indices alone.
+
+The order tasmin <= tas <= tasmax is not enforced here: a changed day can leave it.
 
 The season starts with the first run of 6 days above 5 degC that ends before 6 July and lasts until the first run of 6
 days at or below 5 degC that starts from 1 July on, or until the end of the year."""

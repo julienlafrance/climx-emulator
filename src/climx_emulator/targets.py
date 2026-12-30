@@ -240,9 +240,11 @@ def correct_for_score(
     low: torch.Tensor,
     high: torch.Tensor,
 ) -> torch.Tensor:
-    """First-order optimum of the expected score. Its denominator, the variance of the truth over the years, is itself
-    random: a skewed index (third moment) and a noisy trend (variance) both move the best prediction away from the
-    expected value."""
+    """Move the expected value towards the prediction with the best expected score.
+
+    The denominator of the score, the variance of the truth over the years, is itself random: a skewed index (third moment)
+    and a noisy trend (variance) both move the best prediction away from the expected value. strength = shrink = 1 is the
+    first-order optimum; the recipe uses 2 and 0.5, chosen on held-out scenarios."""
     centre = target.mean(0, keepdim=True)
     total = ((target - centre) ** 2).sum(0, keepdim=True) + variance.sum(0, keepdim=True)
     varies = total > 1e-6
