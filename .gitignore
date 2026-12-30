@@ -2,9 +2,6 @@
 .env
 .env.*
 !.env.example
-.secret/*
-!.secret/README.md
-!.secret/*.example
 *.pem
 *.key
 *.ovpn
@@ -25,7 +22,6 @@ CLAUDE.local.md
 
 # data, weights and generated outputs never belong in git
 data/
-!data/README.md
 *.parquet
 *.npy
 *.npz

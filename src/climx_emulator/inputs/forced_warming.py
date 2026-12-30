@@ -1,7 +1,9 @@
 """Forced warming level G of every scenario: regression of the global mean temperature on the forcings of the same year.
 
 The regression is fitted on the historical years and the three training scenarios, then evaluated on the five scenarios;
-ssp245 only enters through its forcings. Usage: python -m climx_emulator.inputs.forced_warming OUT.csv
+ssp245 only enters through its forcings.
+The columns keep their raw units, so that lstsq drops the smallest ones as numerically null (rank 4 of 7): CH4, N2O and the
+halocarbons have no effect on the result. Usage: python -m climx_emulator.inputs.forced_warming OUT.csv
 [EXCLUDED_SCENARIO ...]"""
 
 import sys

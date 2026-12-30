@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import shlex
 import shutil
 import subprocess
@@ -58,8 +57,7 @@ def main() -> None:
         *arguments(recipe, a.step, a.blocks, a.device),
         *extra,
     ]
-    env = step.get("env", {})
-    print(" ".join([*(f"{k}={v}" for k, v in env.items()), shlex.join(command)]), flush=True)
+    print(shlex.join(command), flush=True)
     if a.dry_run:
         return
     for f in recipe.get("file", []):
@@ -67,7 +65,7 @@ def main() -> None:
         if f.get("bundled") and not target.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(a.recipe.parent / "inputs" / target.name, target)
-    raise SystemExit(subprocess.run(command, env=os.environ | env).returncode)
+    raise SystemExit(subprocess.run(command).returncode)
 
 
 if __name__ == "__main__":

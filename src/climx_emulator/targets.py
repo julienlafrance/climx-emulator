@@ -39,7 +39,7 @@ class Maps:
     rain_analogue: torch.Tensor | None = None  # (86, 6, cells), NaN over sea
     rain_change: torch.Tensor | None = None  # (86, 6, cells), added to the rain targets
     temperature_change: torch.Tensor | None = None  # (86, 8, cells)
-    regime: torch.Tensor | None = None  # (cells,), share of the wider quantile smoothing
+    regime: torch.Tensor | None = None  # (cells,), share of the quantiles smoothed with the constant bandwidth
 
 
 @dataclass
@@ -162,7 +162,8 @@ def transported_targets(training: Training, target: Period, block: int, opt: arg
 
     Donors are the projected training years. Two groups of temperature indices also use the historical years since
     `history_from`, which reduces the bias of the cold tail at low warming: `history_indices` entirely,
-    `history_indices_partial` for the part that does not come from TabICL."""
+    `history_indices_partial` for the part that does not come from TabICL. Without TabICL quantiles this part keeps the same
+    weight."""
     device = target.warming.device
     indices_of = training.thresholds.indices
     donors = donors_from(training)
@@ -202,7 +203,7 @@ def transported_targets(training: Training, target: Period, block: int, opt: arg
         out, recent_donors = main(warming).clone(), with_history(warming)
         out[:, replaced] = recent_donors[:, replaced]
         change = recent_donors[:, adjusted] - without_tabicl(warming)[:, adjusted]
-        out[:, adjusted] = out[:, adjusted] + float(opt.tabicl_weight) * change
+        out[:, adjusted] = out[:, adjusted] + (1.0 - float(opt.tabicl_weight)) * change
         out[:, PR_ROWS] = rain(warming)
         return out
 

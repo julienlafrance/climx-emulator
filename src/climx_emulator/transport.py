@@ -112,7 +112,7 @@ def temperature_targets(
 ) -> torch.Tensor:
     """(grid, 15, cells); only the temperature indices are meaningful.
 
-    regime: weight, per cell, of quantiles smoothed with the `wide` bandwidth. tabicl_weight: weight of the TabICL
+    regime: weight, per cell, of quantiles smoothed with the constant bandwidth `wide`. tabicl_weight: weight of the TabICL
     quantiles, per index."""
     n = len(donors.warming)
     per_year = {v: Q.monthly_quantiles(donors.fields[v], donors.year_index, donors.month, donors.doy, n) for v in TEMPERATURE}

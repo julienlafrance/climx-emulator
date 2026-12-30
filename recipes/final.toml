@@ -60,6 +60,7 @@ args = "final_pass2"
 # --- how the input files are made from the raw data ---------------------------------------------------------------------------
 # First convert each raw file: python -m climx_emulator.convert SCENARIO
 
+# Written under another name for comparison: the bundled G_forced.csv, equal to 3e-8 K, stays the reference.
 [step.forced_warming]
 module = "climx_emulator.inputs.forced_warming"
 args = "results/G_forced_check.csv"

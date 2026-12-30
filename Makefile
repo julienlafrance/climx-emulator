@@ -1,4 +1,4 @@
-# Common targets (same names in every repository): install, demo, test, lint, clean.
+# Demos, tests and static checks. `make help` lists the targets.
 .DEFAULT_GOAL := help
 
 ROOT ?= build/lite

@@ -5,7 +5,7 @@ for 999 quantiles at the G of days of the other years; the loss is the pinball l
 it is, the model follows the year it has just read instead of the effect of G: asking for years that are not in the
 context corrects this.
 
-Cells are split 80 / 20 between training and validation. The checkpoint kept is the one with the lowest CRPS on
+Cells are split 80 / 20 between training and validation. The checkpoint kept is the one with the lowest mean pinball loss on
 validation cells (context: even years, query: odd years); a kernel mixture of the same days gives the reference. Rain is
 learnt as the cube root of mm/day and scored in mm/day. Needs a GPU and `uv sync --extra tabicl`.
 
@@ -114,7 +114,7 @@ def pinball(q: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
     return torch.maximum(level * gap, (level - 1) * gap).mean()
 
 
-def crps(quantiles: np.ndarray, days: np.ndarray) -> float:
+def mean_pinball(quantiles: np.ndarray, days: np.ndarray) -> float:
     gap = days[:, None] - quantiles[None, :]
     return float(np.maximum(QUANTILES * gap, (QUANTILES - 1) * gap).mean())
 
@@ -134,10 +134,11 @@ def local_linear(g: np.ndarray, query: np.ndarray) -> np.ndarray:
 
 @torch.no_grad()
 def evaluate(model: torch.nn.Module, days: Days, tasks: list[tuple], rain: bool, device) -> dict[str, float]:
-    """CRPS on the days of the odd years (model, kernel mixture), and rms gap to their quantiles (model, local regression)."""
+    """Mean pinball loss (half the CRPS) on the days of the odd years (model, kernel mixture), and rms gap to their quantiles
+    (model, local regression)."""
     model.eval()
     even, odd = days.years[0::2], days.years[1::2]
-    scores = {"crps_tabicl": [], "crps_noyau": [], "w2_tabicl": [], "w2_ll": []}
+    scores = {"loss_tabicl": [], "loss_kernel": [], "w2_tabicl": [], "w2_ll": []}
     for cell, variable, month in tasks:
         x, g, year = days.of[(variable, month)]
         x = x[:, cell].astype(np.float64)
@@ -156,8 +157,10 @@ def evaluate(model: torch.nn.Module, days: Days, tasks: list[tuple], rain: bool,
         ours, kernel = [], []
         for j, y in enumerate(odd):
             truth = x[year == y]
-            ours.append(crps(q[j], truth))
-            kernel.append(crps(weighted_quantiles(x[context], np.exp(-0.5 * ((g[context] - query[j]) / KERNEL) ** 2)), truth))
+            ours.append(mean_pinball(q[j], truth))
+            kernel.append(
+                mean_pinball(weighted_quantiles(x[context], np.exp(-0.5 * ((g[context] - query[j]) / KERNEL) ** 2)), truth)
+            )
         observed = np.stack([of_year[y] for y in odd])
         model_levels = np.stack([np.interp(YEAR_LEVELS, QUANTILES, row) for row in q])
         weights = local_linear(np.array([g_of[y] for y in even]), query)
@@ -167,7 +170,7 @@ def evaluate(model: torch.nn.Module, days: Days, tasks: list[tuple], rain: bool,
             scores[key].append(value)
     model.train()
     out = {k: float(np.mean(v)) for k, v in scores.items()}
-    out["crps_win"] = float(np.mean(np.array(scores["crps_tabicl"]) < np.array(scores["crps_noyau"])))
+    out["share_won"] = float(np.mean(np.array(scores["loss_tabicl"]) < np.array(scores["loss_kernel"])))
     return out
 
 
@@ -219,11 +222,14 @@ def main() -> None:
 
     def report(step: int) -> dict:
         r = evaluate(model, days, tasks, rain, device)
-        print(f"step {step}: CRPS {r['crps_tabicl']:.4f} {UNIT[a.kind]}, kernel mixture {r['crps_noyau']:.4f}", flush=True)
+        print(
+            f"step {step}: pinball loss {r['loss_tabicl']:.4f} {UNIT[a.kind]}, kernel mixture {r['loss_kernel']:.4f}",
+            flush=True,
+        )
         return dict(step=step, **r)
 
     history = [report(0)]
-    best = history[0]["crps_tabicl"]
+    best = history[0]["loss_tabicl"]
     torch.save(model.state_dict(), out / "best.pt")
     rng = np.random.default_rng(a.seed + 2)
     start = time.time()
@@ -238,11 +244,11 @@ def main() -> None:
         schedule.step()
         if step % a.val_every == 0 or step == a.steps:
             history.append(report(step))
-            if history[-1]["crps_tabicl"] < best:
-                best = history[-1]["crps_tabicl"]
+            if history[-1]["loss_tabicl"] < best:
+                best = history[-1]["loss_tabicl"]
                 torch.save(model.state_dict(), out / "best.pt")
             (out / "hist.json").write_text(json.dumps({"args": vars(a), "hist": history}, indent=1))
-    print(f"best CRPS {best:.4f} {UNIT[a.kind]}, {time.time() - start:.0f} s")
+    print(f"best pinball loss {best:.4f} {UNIT[a.kind]}, {time.time() - start:.0f} s")
 
 
 if __name__ == "__main__":

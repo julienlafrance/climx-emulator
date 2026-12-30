@@ -45,7 +45,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     )
     files.add_argument("--rain_analogues", default="", help="rain targets of analogue cells")
     files.add_argument("--target_changes", default="", help="corrections added to the rain and temperature targets")
-    files.add_argument("--regime_map", default="", help="weight, per cell, of the wider quantile smoothing")
+    files.add_argument("--regime_map", default="", help="weight, per cell, of the constant quantile bandwidth")
     files.add_argument("--tabicl_temperature", default="", help="TabICL quantiles of temperature, one file per block")
     files.add_argument("--tabicl_rain", default="", help="TabICL quantiles of rain, one file per block")
 
@@ -76,7 +76,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     moved.add_argument("--quantile_bandwidth_high", type=float, default=1.5, help="the same at higher G")
     moved.add_argument("--quantile_ramp", default="0.45,0.75", help="where it changes, in K above the lowest G")
     moved.add_argument(
-        "--quantile_bandwidth_regime", type=float, default=1.0, help="wider bandwidth used with the map of regimes"
+        "--quantile_bandwidth_regime", type=float, default=1.0, help="constant bandwidth in K used with the map of regimes"
     )
     moved.add_argument("--history_from", type=int, default=1980, help="first historical donor year")
     moved.add_argument("--history_indices", default="TXx,GSL", help="indices computed with historical donors")

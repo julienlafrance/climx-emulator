@@ -1,5 +1,5 @@
-"""Weight, per cell, of the wider smoothing of the temperature quantiles: 0.5 in temperate, mountain and boreal cells, 0
-elsewhere.
+"""Weight, per cell, of temperature quantiles smoothed with a constant 1 K bandwidth: 0.5 in temperate, mountain
+and boreal cells, 0 elsewhere.
 
 Regimes come from latitude and from the mean indices of the training scenarios. Writes results/v168_qmix_final.npz.
 """
@@ -34,7 +34,7 @@ def main() -> None:
     mask, lat = region_mask()
     w = weights(mean, lat)
     np.savez(ROOT / "results/v168_qmix_final.npz", w=w)
-    print(f"wider smoothing in {np.mean(w[mask >= 0] > 0):.0%} of the land cells")
+    print(f"constant bandwidth in {np.mean(w[mask >= 0] > 0):.0%} of the land cells")
 
 
 if __name__ == "__main__":

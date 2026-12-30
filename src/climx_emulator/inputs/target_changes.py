@@ -33,7 +33,7 @@ def window(path: np.ndarray) -> dict[str, np.ndarray]:
     change[np.arange(2015, 2101) < 2035] = 0.0
     rain, temperature = np.zeros((86, 6, cache.N_CELLS), np.float32), np.zeros((86, 8, cache.N_CELLS), np.float32)
     rain[:, :, land], temperature[:, :, land] = change[:, PR_ROWS], change[:, T_ROWS]
-    return {"D": rain, "DT": temperature}
+    return {"D": rain, "DT": temperature}  # the next step only reads D
 
 
 def pooling(path: np.ndarray) -> dict[str, np.ndarray]:
