@@ -36,6 +36,7 @@ The score is sensitive to this path. The same chain, with 16 members and one pas
 
 | Warming path of SSP2-4.5 | Leaderboard |
 |---|---|
+| First regression, plus the smoothed departure common to the training scenarios | 0.10554 |
 | First regression alone | 0.10582 |
 | Regression on log CO₂ and sulphur since 1945, applied relative to the training years at the same *G* | 0.10696 |
 | **Regression restarted in 1945** (used by the recipe) | 0.10753 |
@@ -69,7 +70,9 @@ training year in six, the indices are computed, and the candidate with the highe
    G_d)*, with *p* the level of *x* in *Q(·, G_d)*. Rain: *Q(p, G)*, scaled beyond the last level.
 
 The indices are computed on every moved year and averaged over donors, for 25 values of *G* (`--grid`), then
-interpolated.
+interpolated. The grid spans the donors and the target scenario. Beyond the last donor the local regression continues
+its line; nothing in the code caps it. For SSP2-4.5 this does not happen: its levels go from 287.42 to 288.94 K, those
+of the donors from 287.41 to 290.88 K.
 
 **Bandwidth.** 0.65 K up to 0.45 K above the lowest *G*, 1.5 K from 0.75 K above it, linear in between
 (`--quantile_bandwidth`, `--quantile_bandwidth_high`, `--quantile_ramp`). In temperate, mountain and boreal cells
@@ -220,7 +223,8 @@ of submissions.
 
 ¹ Submitted together with the weight 0.75 for TNn.
 
-Three settings were set or confirmed by comparing submissions:
+Three settings of the recipe were set or confirmed by comparing submissions. The weight of the moved years was too
+(0.25: 0.10840, 0.5: 0.10838, 0.75: 0.10824), before validation led to the values of 4.2:
 
 | Setting | Values and scores |
 |---|---|
