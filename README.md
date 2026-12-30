@@ -37,7 +37,7 @@ organisers.
 ```bash
 make install
 make demo             # the 15 indices in torch against the organisers' xclim code
-make demo-emulator    # emulates SSP3-7.0 on CPU and scores it: 9 to 13 min on 4 threads, 4 GB of memory
+make demo-emulator    # emulates SSP3-7.0 on CPU and scores it: 8 to 14 min on 4 to 8 threads, 4 GB of memory
 make figures          # the figure above, in build/lite/results/
 make check-daily      # emulates again, then recomputes the official indices on the emulated daily fields
 make test lint
