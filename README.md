@@ -1,5 +1,7 @@
 # climx-emulator
 
+[![CI](https://github.com/julienlafrance/climx-emulator/actions/workflows/ci.yml/badge.svg)](https://github.com/julienlafrance/climx-emulator/actions/workflows/ci.yml)
+
 Given only the greenhouse-gas and aerosol forcings of a climate scenario, this program builds daily temperature and
 rain fields for 2015-2100 and computes 15 annual indices of climate extremes on them (frost days, heat waves, heaviest
 5-day rain...). It emulates one climate model, NorESM2-MM, and was written for the Kaggle competition
